@@ -8,3 +8,5 @@ Two projects for UCHE2CRAZYYY (U2C) beat previews (Reels 9:16 / YouTube 16:9):
   See `motion/README.md` and `motion/NOTES.md`. A cue sheet from the studio can drive it too: `web-app/src/cues/adapter-native.mjs` (`--cues file.json`, spec in `web-app/CUES.md`).
 
 Not in the repo (public repo): beat audio and rendered MP4s. Put your beat in `motion/audio/` locally.
+
+Studio is also an **add-on of the U2C Beatstore**: see `docs/STORE-INTEGRATION.md` and `web-app/HOST-API.md`. Send a finished video with `python3 tools/u2c.py push TRACK_ID VIDEO.mp4`.

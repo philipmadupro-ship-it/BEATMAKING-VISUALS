@@ -47,6 +47,10 @@ else:
             s0 = max(1, q["bar"] - 1)
             if s0 + nbars - 1 <= last_bar:
                 S = s0; break
+    if S is None and last_bar < nbars:
+        # The beat is shorter than the asked length (a 60 s render of a 60 s beat): render the whole beat
+        # instead of dying on an empty max() (found by the store's render worker).
+        nbars = max(1, last_bar); S = 1
     if S is None:
         rows = [r for r in G["bars"] if r["bar"] >= 1]
         best = max(range(1, last_bar - nbars + 2, 4), key=lambda b: np.mean([r["energy"] for r in rows if b <= r["bar"] < b + nbars]))
