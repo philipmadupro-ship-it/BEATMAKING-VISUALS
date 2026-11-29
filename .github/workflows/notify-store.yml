@@ -1,0 +1,36 @@
+name: notify-store
+
+# Tells the U2C Beatstore that Studio changed, so its sync-studio workflow
+# rebuilds the Studio add-on (the player / video editor the store frames) and
+# opens a pull request there. Without the secret this run just says so: the
+# store's daily sync picks the change up anyway.
+#
+# Secret STORE_DISPATCH_TOKEN: a fine-grained GitHub token with
+# "Contents: read and write" on philipmadupro-ship-it/uche-beatstore-g-a
+# (repository_dispatch needs it). Nothing else.
+
+on:
+  push:
+    branches: [main]
+    paths: ['web-app/**', 'motion/**']
+  workflow_dispatch:
+
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Dispatch studio-updated to the store
+        env:
+          TOKEN: ${{ secrets.STORE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::STORE_DISPATCH_TOKEN is not set; the store's daily sync will pick this up."
+            exit 0
+          fi
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/philipmadupro-ship-it/uche-beatstore-g-a/dispatches \
+            -d "{\"event_type\":\"studio-updated\",\"client_payload\":{\"ref\":\"${GITHUB_SHA}\"}}"
+          echo "Store notified for ${GITHUB_SHA}"
