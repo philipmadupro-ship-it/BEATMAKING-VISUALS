@@ -13,6 +13,17 @@ Use them for ideas only. Rebuild anything you like in code (seeded, on the grid)
 
 They all share a binary ground with ink, heavy grain (stochastic dither, no blur) and no opacity fades. The coverage reads as hard edges, which is why it fits the no-fades rule. Hold a wipe to ½ beat or less, and only into a drop or a fill (`u2c-camera-cuts`).
 
+| File | Length | What it does | How it could fit U2C |
+|---|---|---|---|
+| `04_TR.mp4` | 14 frames (0.56 s, 25 fps) | A grey creased-paper sheet torn away in chunks. The edges are bright and fibrous. Black shows through, then one last torn scrap is left. Greyscale. | A paper-tear wipe that removes 1 chunk per 16th and lands on the bar line. It is already grey, so it fits Nigredo / white. The torn edge could be a seeded noise polyline with a 2-3 px light rim. |
+| `11_TR.mp4` | 14 frames (0.56 s, 25 fps) | A crumpled grey sheet ripped right to left along one jagged vertical edge with a white fibre rim, ending on black. | A one-direction tear (like a whip) across ½ beat into a drop. The edge moves in 16th steps, with no blur ramp. |
+
+## elements/
+| File | What | Ideas |
+|---|---|---|
+| `RetroCursor3D_Precomp.mp4` | 30 s, 4K, 24 fps, on black: a chunky pixel-art arrow cursor extruded in 3D (white face, dark sides). It turns about its vertical axis and tilts. | The `player` look's cursor (the v19 clicks). Draw it as a stepped-pixel arrow with a 2-3 px extruded side from the `METAL` ramp. A yaw turn could land on a beat before each click (cursor squash, no click ring: `docs/SKILLS-PLAN.md`). Greyscale, so it passes Nigredo. |
+| `Paper_Tear_1.mov` | 69 frames (2.9 s, 23.976 fps) with a tear sound: a vertical strip of torn paper edge on black that boils frame to frame. | The torn edge as a mask/border element, re-drawn at a stepped rate (on 2s or on 16ths), with the edge shape seeded per step. Its tear sound is a reference for a synthesised `sfx.py` kind (`tear`); do not use the recording itself. |
+
 ## displays/
 | File | What | Ideas |
 |---|---|---|
