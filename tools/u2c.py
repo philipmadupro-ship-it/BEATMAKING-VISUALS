@@ -13,6 +13,7 @@
   python3 tools/u2c.py batch MANIFEST.json       # many beats in one go (see docs/AUTOMATION.md): each job = beat + covers + cue sheet + stages + lengths
   render / stills also take --beat WAV --covers DIR --cues SHEET.json (a sheet saved from U2C Studio: every edit, tag and text you made there)
   python3 tools/u2c.py stage FILE...             # copy web files into the artifact publish dir (keeps relative paths)
+  python3 tools/u2c.py push TRACK_ID VIDEO.mp4 [--cues SHEET.json]   # send a finished MP4 to the U2C Beatstore (env U2C_STORE_URL, U2C_TOKEN)
 Paths come from env: U2C_WEB (web-app), U2C_NATIVE (HyperFrames project), U2C_OUT (review images), U2C_PUB (publish dir), U2C_DELIVER.
 """
 import argparse, glob, os, shutil, subprocess, sys
@@ -214,6 +215,44 @@ def stage(a):
     for f in a.files:
         rel = os.path.relpath(os.path.abspath(f), WEB); d = os.path.join(PUB, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(f, d); print(rel)
 
+def push(a):
+    """Send a finished MP4 to the U2C Beatstore (stdlib only). Env: U2C_STORE_URL, U2C_TOKEN (Settings -> Access tokens, scope visualizer:write).
+    The same three calls the store's dashboard, Studio's own "Send to store" panel and the cloud render worker make:
+    presign -> PUT the bytes straight to storage -> register. Contract: the store's docs/visualizer-api.md."""
+    import json, urllib.request, urllib.error
+    base = os.environ.get('U2C_STORE_URL', '').rstrip('/'); token = os.environ.get('U2C_TOKEN')
+    if not base or not token: print('push: set U2C_STORE_URL and U2C_TOKEN'); return 2
+    def call(method, url, body=None, headers=None, raw=None, auth=True):
+        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None); h = dict(headers or {})
+        if body is not None: h['content-type'] = 'application/json'
+        if auth: h['authorization'] = 'Bearer ' + token
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=h), timeout=600) as r:
+                t = r.read(); return r.status, (json.loads(t) if t and r.headers.get('content-type', '').startswith('application/json') else None)
+        except urllib.error.HTTPError as e:
+            try: return e.code, json.loads(e.read() or b'{}')
+            except ValueError: return e.code, {}
+    video = open(a.video, 'rb').read(); track = f"{base}/api/tracks/{a.track}/visualizer"
+    length = a.length
+    if length is None:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', a.video], capture_output=True, text=True)
+        try: length = round(float(r.stdout.strip()), 2)
+        except ValueError: print('push: could not read the length (install ffprobe or pass --length)'); return 2
+    aspect = a.aspect
+    if aspect is None:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', a.video], capture_output=True, text=True)
+        try: w, h = [int(x) for x in r.stdout.strip().split(',')[:2]]; aspect = '9:16' if h >= w else '16:9'
+        except ValueError: print('push: could not read the size (install ffprobe or pass --aspect)'); return 2
+    st, pre = call('POST', track + '/presign', {'size_bytes': len(video)})
+    if st != 200: print(f"push: presign failed ({st}): {(pre or {}).get('error')}"); return 1
+    url = pre['uploadUrl']; same = url.startswith('/')
+    st, _ = call(pre['method'], base + url if same else url, headers=pre['headers'], raw=video, auth=same)   # a bucket URL never gets our token
+    if st >= 300: print(f'push: upload failed ({st})'); return 1
+    body = {'upload_id': pre['uploadId'], 'aspect': aspect, 'length_s': length, 'stage': a.stage, 'look': a.look, 'source': 'python', 'cue_sheet': json.load(open(a.cues)) if a.cues else None}
+    st, reg = call('POST', track, body)
+    if st != 201: print(f"push: register failed ({st}): {(reg or {}).get('error')}"); return 1
+    print('push: sent ' + reg['visualizer']['id']); return 0
+
 p = argparse.ArgumentParser(); sp = p.add_subparsers(dest='cmd', required=True)
 sp.add_parser('sync').set_defaults(fn=sync); sp.add_parser('test').set_defaults(fn=test); sp.add_parser('doctor').set_defaults(fn=doctor)
 for name, fn in (('stills', stills), ('render', render)):
@@ -230,4 +269,5 @@ q = sp.add_parser('crop'); q.set_defaults(fn=crop); q.add_argument('png'); q.add
 q = sp.add_parser('review'); q.set_defaults(fn=review); q.add_argument('video'); q.add_argument('--pre', type=float, default=9.0); q.add_argument('--bpm', type=float, default=128)
 q = sp.add_parser('bright'); q.set_defaults(fn=bright); q.add_argument('video')
 q = sp.add_parser('stage'); q.set_defaults(fn=stage); q.add_argument('files', nargs='+')
-a = p.parse_args(); a.fn(a)
+q = sp.add_parser('push'); q.set_defaults(fn=push); q.add_argument('track'); q.add_argument('video'); q.add_argument('--aspect', choices=['9:16', '16:9']); q.add_argument('--length', type=float); q.add_argument('--stage', choices=['nigredo', 'albedo', 'citrinitas', 'rubedo']); q.add_argument('--look', choices=['exe', 'lab', 'scope', 'player']); q.add_argument('--cues', help='a cue sheet .json saved from Studio')
+a = p.parse_args(); sys.exit(a.fn(a) or 0)

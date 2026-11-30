@@ -1,0 +1,27 @@
+[package]
+name = "u2c-store"
+version = "0.1.0"
+edition = "2021"
+description = "U2C Beatstore client for the U2C DAW plugin: sign in with a code, send a beat bounce and its video"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "u2c-store"
+path = "src/bin/u2c-store.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli", "keychain"]
+# The OS keychain (Windows Credential Manager, macOS Keychain, Linux keyutils) for the token.
+keychain = ["dep:keyring"]
+cli = []
+
+[dependencies]
+ureq = { version = "2", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+keyring = { version = "3", optional = true, features = ["apple-native", "windows-native", "linux-native"] }
