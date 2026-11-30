@@ -22,6 +22,12 @@ This file is the umbrella (style rules + QA list). For any concrete task, load t
 | stage colours, accent budget, Nigredo grey test | `u2c-stage-palettes` |
 | cue sheets, property registry, new keyframeable props, web <-> native sheets | `u2c-cue-sheet` |
 | rendering (web + native), filmstrips, QA gate, director notes | `u2c-render-qa` |
+| the whole pipeline, choosing a path | `u2c-video-generation` |
+| sending to the beatstore, cloud render worker, add-on build | `u2c-store-push` |
+| FL Studio plugin, its store crate, live Record | `u2c-daw-plugin` |
+| voice tag, SFX, covers, Higgsfield / ElevenLabs | `u2c-ai-assets` |
+| multi-stage job with the agent team (`jobs/<slug>/`) | `u2c-production-team` |
+Paths: `/home/user/u2c-motion` below means `motion/` in this repo (see `CLAUDE.md`).
 v9 facts: the native renderer (`/home/user/u2c-motion`, branch v9, `render.mjs --cues`) runs the web app's own look code (`web-app/src/v8`, synced by `node tools/sync_web.mjs`); edit looks only in the web app. Outputs go to `out/v9/`. No clock.sys / bands.dat windows in any look.
 
 ## 0. Before you build
