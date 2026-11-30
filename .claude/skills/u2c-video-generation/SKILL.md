@@ -11,6 +11,7 @@ description: The full U2C beat-video pipeline, from a beat WAV to a delivered (a
 | Many beats, same look | `python3 tools/u2c.py batch manifest.json` | u2c-render-qa |
 | Quick edit, or the producer designs it by hand | U2C Studio (web-app) -> Export MP4, or export the sheet and render natively | u2c-cue-sheet |
 | Render without this machine (from the store) | Store's cloud render queue -> `scripts/render-worker` runs `motion/render.mjs` | u2c-store-push |
+| Live session or screen-style video from FL | DAW plugin Record (Reader or Animated) | u2c-daw-plugin |
 | Send a bounce / video straight from FL Studio | DAW plugin (`plugin/u2c-store`) | u2c-daw-plugin |
 | Voice tag, SFX, a cover image | `tools/voice.py`, `tools/sfx.py` first; Higgsfield / ElevenLabs only on request | u2c-ai-assets |
 | Multi-stage job (brief -> publish) | `u2c-showrunner` agent | u2c-production-team |
