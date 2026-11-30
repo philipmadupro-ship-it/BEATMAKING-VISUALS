@@ -1,2 +1,5 @@
 # production jobs: audio, covers, renders (private)
 jobs/
+# inspiration media: third-party packs, kept local (this repo is public)
+inspiration/**
+!inspiration/README.md
