@@ -200,11 +200,17 @@ const t0 = Date.now();
 run('npx', ['hyperframes', 'render', '.', '-c', comp, '-o', tmp, ...q, '--fps', '30', '--workers', String(args.workers ?? 2), '--quiet'], { cwd: FILM, env, quiet: true });
 const AUX = String(comp || 'u2c').replace(/\.html$/, '') + '-';   // v22.6: per-render temp audio (9:16 and 16:9 render in parallel)
 const useClicks = CLICKS.length && !/^(off|0|false|no)$/i.test(String(args.clicks ?? 'on'));
-if (useClicks) run('python3', [path.join(ROOT, 'tools', 'clicks.py'), '--out', path.join(FILM, 'renders', AUX + 'clicks.wav'), '--dur', String(D.duration + PRE), '--times', CLICKS.join(','), '--gain-db', String(args['click-db'] ?? -16)], { quiet: true });
+if (useClicks) run(PY, [path.join(ROOT, 'tools', 'clicks.py'), '--out', path.join(FILM, 'renders', AUX + 'clicks.wav'), '--dur', String(D.duration + PRE), '--times', CLICKS.join(','), '--gain-db', String(args['click-db'] ?? -16)], { quiet: true });
 const audioIn = path.join(FILM, 'data', id + '.wav'), dly = PRE > 0 ? `adelay=${Math.round(PRE * 1000)}:all=1,` : '';
 // v22.1 lab voice (offline Piper, tools/voice.py): "<title>. Experimentation." while the hook rises, "Initiating playback." just before the play click
-const useVoice = look === 'player' && PRE >= 3 && !args.test && !/^(off|0|false|no)$/i.test(String(args.voice ?? 'on')) && fs.existsSync(path.join(ROOT, 'tools', 'voice.py'));
-const useSfx = SFX.length > 0; if (useSfx) { fs.writeFileSync(path.join(FILM, 'renders', AUX + 'sfx.json'), JSON.stringify(SFX)); run('python3', [path.join(ROOT, 'tools', 'sfx.py'), '--events', path.join(FILM, 'renders', AUX + 'sfx.json'), '--dur', String(D.duration + PRE), '--out', path.join(FILM, 'renders', AUX + 'sfx.wav'), '--gain-db', String(args['sfx-db'] ?? -14)], { quiet: true }); }
+// clicks.py / sfx.py need numpy, which lives in the venv (PY), not the system python (found by the store's render worker:
+// in its container every player-look render failed with "No module named 'numpy'").
+// The voice needs a recorded take or the Piper model (tools/voice.py MODEL / U2C_VOICE); a machine with neither (the
+// render worker) skips the voice instead of failing the whole render.
+const VOICE_MODEL = process.env.U2C_VOICE || '/home/user/research/voices/en_GB-jenny_dioco-medium.onnx';
+const voiceTake = args['voice-source'] || process.env.U2C_VOICE_SOURCE;
+const useVoice = look === 'player' && PRE >= 3 && !args.test && !/^(off|0|false|no)$/i.test(String(args.voice ?? 'on')) && fs.existsSync(path.join(ROOT, 'tools', 'voice.py')) && !!(voiceTake || fs.existsSync(VOICE_MODEL));
+const useSfx = SFX.length > 0; if (useSfx) { fs.writeFileSync(path.join(FILM, 'renders', AUX + 'sfx.json'), JSON.stringify(SFX)); run(PY, [path.join(ROOT, 'tools', 'sfx.py'), '--events', path.join(FILM, 'renders', AUX + 'sfx.json'), '--dur', String(D.duration + PRE), '--out', path.join(FILM, 'renders', AUX + 'sfx.wav'), '--gain-db', String(args['sfx-db'] ?? -14)], { quiet: true }); }
 if (useVoice) run('python3', [path.join(ROOT, 'tools', 'voice.py'), '--title', String(D.title || args.title || 'U2C'), '--dur', String(D.duration + PRE), '--out', path.join(FILM, 'renders', AUX + 'voice.wav'), ...((args['voice-source'] || process.env.U2C_VOICE_SOURCE) ? ['--source', path.resolve(String(args['voice-source'] || process.env.U2C_VOICE_SOURCE)), '--ats', String(args['voice-ats'] || (TAGS_AUDIO.voice || {}).ats || VOICE_ATS), '--gain-db', '0'] : [])], { quiet: true });   // v22.2: a recorded take (ElevenLabs) when given
 // v23 (user's sound design): the voice doubled one octave DOWN (-12 semitones, rubberband, formants shifted with it: a little scary), mixed
 // under the dry voice (tag voice.sub dB, default -8; 'off' = none); and a gas-stove ignition (clicks, then the flame) on frame 0 (sfx.stove)

@@ -1,72 +1,35 @@
-# U2C Studio × U2C Beatstore: integration plan
+# U2C Studio × U2C Beatstore
 
-Status: **plan**. Nothing in the store repo is changed yet. This was read from `philipmadupro-ship-it/uche-beatstore-g-a` (main, Nov 2026).
+Status: **built** (beatstore branch `claude/epic-noether-3wlpic`, this repo branch `claude/store-addon-coordination`). This page replaces the earlier plan. The store's own docs are the source of truth for its side: `docs/addons.md` (the add-on contract) and `docs/visualizer-api.md` (the HTTP routes) in `philipmadupro-ship-it/uche-beatstore-g-a`.
 
-## What the store has today
+## Shape
+Studio is an **add-on** of the beatstore (Catalog → Add-ons). **Local first:** Studio works entirely on the producer's computer. The cloud is an optional side: sending a finished video to the store, or rendering it on a worker. Neither is needed to open or use Studio.
 
-| Piece | What it is | Why it matters for the studio |
+| Piece | Lives in | What it does |
 |---|---|---|
-| Next.js 16 app (App Router), Vercel | Producer dashboard `(dashboard)/…` + public storefront `store/…` | The studio can live as a dashboard page: same origin, same login |
-| Supabase Auth + Postgres + RLS | `requireProducer()` gates every producer route; buyers share the same auth | The studio's upload route must use `requireProducer`, not "logged in" |
-| `public.tracks` | `id, user_id, title, type, audio_url, cover_url, bpm, key, scale, duration_seconds, …` | Everything the studio asks for on boot (beat, cover, title, BPM, key) is already on the row |
-| `/api/audio?src=…` | Producer-only, same-origin audio proxy with Range support | The studio can decode the master through it (no CORS, no public master URL) |
-| `/api/upload/{init,part,complete,abort,status}` | R2 multipart upload sessions; **audio extensions only** (`ALLOWED_EXT`) | The MP4 upload needs a video variant of this (or a presigned single PUT) |
-| `/api/upload/image` | Producer-only image upload to the public bucket (MIME + byte-signature checks), then the client PATCHes `cover_url` | Covers chosen in the studio's Media bin can go through this unchanged |
-| `/api/tracks/[id]` GET / PATCH | Owner-gated track read / update | Load a track into the studio; write the video URL back |
-| Store editor `video` sections | `content-sections.ts` already renders `videoUrl` sections on the storefront | A finished visualizer can be shown on the storefront with no new UI |
+| Studio (web app) | `web-app/` | The editor. Exposes the **host API** (`web-app/HOST-API.md`). |
+| Add-on build | beatstore `scripts/addons/sync-studio.ts` | Copies `web-app/` (no tests, demos, sample covers, never a licensed font) into the store's `public/addons/u2c-studio/` and adds one script tag. Studio's files are not edited by it. |
+| Bridge | beatstore `src/lib/addons/studio-bridge` | Runs inside the framed Studio: loads the track's beat and cover through the host API, captures exports, offers "Send to store". |
+| Render worker | beatstore `scripts/render-worker/` | Claims a render job, runs `motion/render.mjs` (this repo), uploads the MP4 as a normal video. |
+| Python | `tools/u2c.py push` | Sends a finished MP4 (and optionally its cue sheet) to a store track with a personal access token. |
 
-## Target flow (one click from the library)
+All three ways of sending a video (the panel in Studio, the worker, `u2c.py push`) make the same three calls: presign, PUT to storage, register. One API, one set of rules.
 
-1. **Library → "Make video"** on a track opens `/(dashboard)/visualizer/[trackId]`, a page that hosts U2C Studio (the static `web-app/` folder, copied to `public/u2c-studio/` by a sync script, loaded in an iframe or mounted directly).
-2. The page passes `{ trackId, title, bpm, key, coverUrl, audioSrc: '/api/audio?src=…' }` to the studio (`postMessage`, or a `?track=` query the studio fetches from `/api/tracks/[id]`). The studio skips its own upload screen, analyses the beat, and puts the track cover in **Media → slot 0**.
-3. The producer edits everything (cue sheet, every word through **Review**, covers 1-4, video layer). The sheet autosaves per track (key = track id), so opening the same track again resumes the edit.
-4. **Review → Export** renders the MP4 in the browser (same frames as the native renderer). Then **Upload to store** sends it to R2 and writes the row.
-5. The storefront track page (and a store-editor `video` section) plays the visualizer.
+## What this repo promises the store
+- `window.u2cHost` v1 and the events `u2c:ready` / `u2c:export` (`web-app/HOST-API.md`, tested by `tests/host-api.mjs`).
+- `motion/render.mjs --beat WAV --look --stage --aspect --len --title --out [--cues]`, with covers read from `film/v9/assets/covers/cover-0.jpg` (slot 0 = the beat's cover; the worker swaps it for one render and restores it).
+- `tools/sync_web.mjs` copies everything the renderer imports. (It used to miss `analysis/bandenv.js`, so a fresh checkout could not render at all; fixed on this branch and verified by rendering from a clean tree.)
 
-## Store changes needed (next step, in the store repo)
+## What the store promises Studio
+- It never edits Studio's code; it builds from `web-app/` as is.
+- Studio opened from a beat gets `?track=<uuid>`; the producer's session (or a token, for scripts) is the only permission, and the store's server decides it.
+- A video reaches the store only when the producer chooses to send it, and is public only when they switch it on (the MP4 carries the full audio).
 
-1. **Migration** `202_track_visualizers.sql`:
-   ```sql
-   create table public.track_visualizers (
-     id uuid primary key default gen_random_uuid(),
-     track_id uuid not null references public.tracks(id) on delete cascade,
-     user_id uuid not null references auth.users(id) on delete cascade,
-     aspect text not null check (aspect in ('9:16','16:9')),
-     length_s numeric not null, stage text, look text,
-     video_url text not null, poster_url text,
-     cue_sheet jsonb,                     -- the exact edit, so it can be re-rendered later
-     created_at timestamptz not null default now()
-   );
-   alter table public.track_visualizers enable row level security;
-   create policy "owner rw" on public.track_visualizers for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
-   create policy "public read published" on public.track_visualizers for select using (true);  -- or join on the track's published flag
-   ```
-   (Follow `supabase/MIGRATIONS.md` for numbering; the last applied number was 201.)
-2. **Upload route** `/api/tracks/[id]/visualizer`:
-   - `POST {aspect, length_s, stage, look, size}` → `requireProducer` + `requireRowOwnership('tracks', id)`, then a presigned R2 PUT (or a multipart session reusing `lib/storage/multipart.ts` with a `video/mp4` content type and its own size cap, about 300 MB);
-   - `PUT …/complete {key, poster, cue_sheet}` → inserts the `track_visualizers` row;
-   - check the MP4 signature (`ftyp`) like `image-validation.ts` checks images.
-3. **Dashboard page** `(dashboard)/visualizer/[trackId]/page.tsx`, plus a "Make video" action on `TrackCard` / the library row.
-4. **Storefront**: the track detail page shows the 9:16 video (muted autoplay loop, poster = frame 0, which is the cover) when a row exists.
-
-## Studio changes needed (this repo, small)
-
-- `?track=<id>&api=<origin>` boot mode: fetch the track, load the audio through `/api/audio`, put `cover_url` in Media slot 0, set the title / BPM / key tags.
-- An **Upload to store** button in Review (enabled only in store mode) that streams the export blob to the presigned URL and calls `complete`.
-- A `tools/sync_store.mjs` that copies `web-app/` into the store's `public/u2c-studio/` (licensed fonts excluded; they load from the store's own font folder).
+## Keeping the two in step
+- A change to the host API bumps `version` here and is mirrored in the bridge; the bridge keeps a fallback for the previous behaviour so the two repos can be updated at different times.
+- Before merging either side: Studio `node tests/host-api.mjs`; store `npm test` (its add-on tests rebuild nothing, but `check-addon.test.ts` fails a stale `public/addons/u2c-studio/` build), then re-run the store's sync.
 
 ## Security notes (store rules apply)
-
-- Producer-only, never "authenticated": buyers share Supabase auth (see the `/api/audio` comment in the store).
-- Never expose master `r2://` keys to the browser outside `/api/audio`.
-- The exported MP4 contains the full section audio: upload it to the **public** bucket only if that section is meant to be public (a preview). Otherwise keep it private and serve it signed.
-- No secrets in the studio: it only talks to same-origin store routes.
-
-## Order of work
-
-1. Store: migration + upload route + tests (vitest, like `src/app/api/upload/*`).
-2. Studio: `?track=` boot mode + Upload button (behind store mode).
-3. Store: dashboard page + "Make video" action + storefront player.
-4. Optional: render on a server with the native renderer (`tools/u2c.py batch`) for full-length HQ versions, triggered from the same page.
-
-Pushing to the store repo needs push access for this session (it is attached read-only now).
+- The store is producer-only for these routes, never "any signed-in user" (buyers share its auth).
+- The licensed fonts (Akira Expanded, Synkopy) are never copied into any build; without them the renderer and Studio fall back to stand-ins.
+- No secrets in Studio. A token lives in the OS keychain or an environment variable of the machine that uses it, never in a project file.
