@@ -65,8 +65,12 @@ impl Drop for U2cSend {
 
 fn new_id() -> String {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1) as u64;
-    let a = Box::new(0u8);
-    let mut x = t ^ ((&*a as *const u8 as u64) << 17) ^ (std::process::id() as u64).rotate_left(40);
+    // A counter, not a heap address: macOS clocks tick in microseconds and the
+    // allocator hands back the same freed address, so two calls in a row could
+    // build the same id (seen as a flaky ids_are_unique_and_hex on macos-15).
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut x = t ^ n.wrapping_mul(0x9e3779b97f4a7c15) ^ (std::process::id() as u64).rotate_left(40);
     x ^= x >> 33;
     x = x.wrapping_mul(0xff51afd7ed558ccd);
     x ^= x >> 33;
