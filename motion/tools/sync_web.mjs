@@ -18,6 +18,8 @@ const FILES = [
   // bandenv.js is imported by meterstreams.js: without it a fresh checkout dies with ERR_MODULE_NOT_FOUND (found by the beatstore's render worker).
   ...['meterstreams.js', 'bandenv.js', 'msspec.js', 'dsp.js', 'stereo.js', 'truepeak.js'].map((f) => ['src/analysis/' + f, 'src/analysis/' + f]),
   ['src/export/audio.js', 'src/export/audio.js'],
+  // v8 imports these outside src/v8 (livefx / spectrumview / eqview): without them the native page never becomes ready
+  ['src/bridge/reference.js', 'src/bridge/reference.js'], ['src/lib/flcolors.js', 'src/lib/flcolors.js'],
   ...['u2c-links.png', 'u2c-links-edge.png', 'elephant.png', 'elephant-rig.json'].map((f) => ['assets/' + f, 'assets/' + f]),
   // v11 intro: the cover cards (committed) and the two licensed fonts (gitignored on both sides: copied only when present)
   ...[0, 1, 2, 3, 4].map((i) => [`assets/covers/cover-${i}.jpg`, `assets/covers/cover-${i}.jpg`]),

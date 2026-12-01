@@ -242,7 +242,7 @@ export function createIntro(L, A = {}) {
     const pkK = (ev.tracksOf('intro.pick')[0] || { keys: [] }).keys, landT = pkK.length ? pkK[pkK.length - 1].b * BEAT : -1e9, cardA = SPH ? cd30(t - landT) : 1;
     if (SPH) { const tm = V('cover.all', false) ? V('hero.fry', S.grey ? 'negative' : S.name === 'RUBEDO' ? 'thermal' : 'stage') + (V('hero.halftone', true) ? '+ht' : '') : null; sphere(c, g, S, V('intro.yaw', 0), V('intro.pitch', 0), pick, kick, coverCy, tm);   // v23 cover preset on every tile (cover.all)
       if (pick >= 1 && cardA > 0.02 && V('fx.dof', true)) { const cv = c.canvas, t2 = DOFI.cv && DOFI.cv.width === cv.width && DOFI.cv.height === cv.height ? DOFI.cv : (DOFI.cv = Object.assign(document.createElement('canvas'), { width: cv.width, height: cv.height })), g2 = t2.getContext('2d');
-        g2.clearRect(0, 0, t2.width, t2.height); g2.drawImage(cv, 0, 0); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.filter = `blur(${(5 * cardA * cv.width / W).toFixed(2)}px)`; c.drawImage(t2, 0, 0); c.restore(); } }   // v22.1: the sphere goes soft behind the chosen card
+        g2.clearRect(0, 0, t2.width, t2.height); g2.drawImage(cv, 0, 0); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.filter = `blur(${(5 * V('fx.dofAmt', 1) * cardA * cv.width / W).toFixed(2)}px)`; c.drawImage(t2, 0, 0); c.restore(); } }   // v22.1: the sphere goes soft behind the chosen card
     // ---- cover-flow
     const items = []; for (let i = 0; i < COVER_N; i++) items.push([i, ((((i - pos + 2.5) % 5) + 5) % 5) - 2.5]); items.sort((p, q) => Math.abs(q[1]) - Math.abs(p[1]));
     if (SPH) { items.length = 0; if (pick >= 1) items.push([0, 0]); }   // sphere mode: only the chosen card, once it has landed
@@ -305,7 +305,7 @@ export function createIntro(L, A = {}) {
     if (push > 0) { const sa = ss(push), [rx, ry, rw, rh] = tgt, K = zf; coverScrim(c, S, W / 2 - rw * K / 2, H / 2 - rh * K / 2, rw * K, rh * K, { dim: V('cover.dim', 1), light: false, amount: sa, fill: [0, 0, W, H] }); }
     // v13: directional motion blur on the zoom: the scale change over the last frame time (the same exponential zoom at t - 0.9 frame)
     const tP = t - 0.9 / D.fps, pPrev = clamp(ev.value('intro.push', tP / BEAT, 0)), dl = lnZ - lerp(fallLn(tP, o, ev), Math.log(zmax), pPrev);
-    if (dl > 0) streak(c, pvx, pvy, dl);
+    if (dl > 0) streak(c, pvx, pvy, dl * V('fx.streak', 1));   // v28: cue fx.streak scales the smear (player polish 0.22)
   }
   // v22 sphere geometry: 6 latitude rings, ~14 tiles on the equator; tile k shows cover (k % 5) except the target (ring 1, lon 0 = the beat cover).
   // Rotation: yaw about the vertical axis, then pitch about the horizontal one; perspective F = 3 R; only the front hemisphere draws, edge tiles darker.
@@ -351,8 +351,10 @@ export function createIntro(L, A = {}) {
     // v21 (user: "when it arrives, motionless; use the scale, the spring"): a closed-form critically damped spring with launch velocity, x(u) = 1 - e^(-wu)(1 + (w - v0)u),
     // w 7, v0 6: it leaves the cut fast (speed continuity with the push), lands by ~60 % of the window and is then still (no slow creep); normalised so x(1) = 1
     const SW = 7, SV = 6, sp = (u) => { u = clamp(u); return (1 - Math.exp(-SW * u) * (1 + (SW - SV) * u)) / (1 - Math.exp(-SW) * (1 + SW - SV)); }, dsp = (u) => Math.exp(-SW * clamp(u)) * (SV + SW * (SW - SV) * clamp(u)) / (1 - Math.exp(-SW) * (1 + SW - SV));
-    const uu = (b - IB) / open, ee = sp(uu), z = Math.exp(lerp(Math.log(zf), Math.log(cam.z), ee)), x = lerp(cx, cam.x, ee), y = lerp(cy, cam.y, ee);
-    const dl = Math.log(zf / cam.z) * dsp(uu) / open * (0.9 / D.fps / BEAT);   // d(ease)/db x one frame: the streak / blur follows the spring's speed
+    // v28 intro.openEase 'glide': the dolly-out starts from rest (the push now lands at rest on the cover) and settles with no creep (minimum jerk)
+    const gl = ev.value('intro.openEase', 0, 'spring') === 'glide', gx = (u) => { u = clamp(u); return u * u * u * (10 - 15 * u + 6 * u * u); }, gd = (u) => { u = clamp(u); return 30 * u * u * (1 - u) * (1 - u); };
+    const uu = (b - IB) / open, ee = gl ? gx(uu) : sp(uu), z = Math.exp(lerp(Math.log(zf), Math.log(cam.z), ee)), x = lerp(cx, cam.x, ee), y = lerp(cy, cam.y, ee);
+    const dl = Math.log(zf / cam.z) * (gl ? gd(uu) : dsp(uu)) / open * (0.9 / D.fps / BEAT);   // d(ease)/db x one frame: the streak / blur follows the spring's speed
     return { x, y, z, dl, px: o.W / 2 + (cx - x) * z, py: o.H / 2 + (cy - y) * z };
   }
   /** Events for the sync test / the timeline (beats): the enter, the selection steps, the hard cut into the lab, the dolly-out landing. */
@@ -365,7 +367,7 @@ export function createIntro(L, A = {}) {
     return out;
   }
   // v16 deep-fried cover (hero.fry): negative | thermal | night, contrast-crushed, posterized, grain (deterministic hash noise)
-  const FRY = { thermal: ['#0c0018', '#4b00a8', '#c400d0', '#ff2f8a', '#ff8a1e', '#fff36a'], night: ['#020600', '#173005', '#6f9e1c', '#d6f06a', '#fbffd8'] };
+  const FRY = { thermal: ['#0c0018', '#3a0a72', '#7c1cc0', '#c42ad2', '#ff4fae', '#ffd9f1'], night: ['#020600', '#173005', '#6f9e1c', '#d6f06a', '#fbffd8'] };
   function coverFried(i, S, mode) {
     // v21 '+ht' suffix (user ref: Selphie magazine): the fried cover re-printed as a 45-degree halftone (dot radius = luminance), cached like the fry
     if (mode && mode.endsWith('+ht')) { const base = mode.slice(0, -3), key2 = `ht${i}|${S.name}|${base}`; if (CACHE.v !== (covers.v || 0)) { CACHE.clear(); CACHE.v = covers.v || 0; } let hv = CACHE.get(key2); if (hv) return hv;

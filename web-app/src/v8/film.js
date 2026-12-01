@@ -535,7 +535,7 @@ export function createFilm({ D, assets, aspect = '916' }) {
   // (logical px), via a snapshot + ctx.filter, before the in-focus layer (focused window, dialog) is drawn on top. amt eases with the cause.
   const DOFC = { cv: null };
   function dof(amt, maxPx) { if (!(amt > 0.01) || !V('fx.dof', LOOK === 'player')) return; const cv = c.canvas; let t2 = DOFC.cv; if (!t2 || t2.width !== cv.width || t2.height !== cv.height) { t2 = DOFC.cv = document.createElement('canvas'); t2.width = cv.width; t2.height = cv.height; }
-    const g2 = t2.getContext('2d'); g2.clearRect(0, 0, t2.width, t2.height); g2.drawImage(cv, 0, 0); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.filter = `blur(${(amt * maxPx * cv.width / W).toFixed(2)}px)`; c.drawImage(t2, 0, 0); c.restore(); }
+    const g2 = t2.getContext('2d'); g2.clearRect(0, 0, t2.width, t2.height); g2.drawImage(cv, 0, 0); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.filter = `blur(${(amt * maxPx * V('fx.dofAmt', 1) * cv.width / W).toFixed(2)}px)`; c.drawImage(t2, 0, 0); c.restore(); }
   // v22.5 VOICE CAPTIONS (user: "the keyboard follows what she says"): each voice line (tags voice.lines, editable on the site) types as a console line
   // while she says it: phrase i starts at voice.ats[i] (composition s) and types over 85 % of voice.durs[i]; lines stack upward, older ones dim.
   const vNums = (k, def) => String(tag(k) || def).split(',').map(Number);
@@ -674,7 +674,7 @@ export function createFilm({ D, assets, aspect = '916' }) {
   }
   /** The portal: the cover's picture cross-dissolves to frame 0 (contain-fit, screen aspect, centred in the card; the rest of the card goes to the ground colour). */
   function portal(x, y, w, h) {
-    const P = PORTAL; if (!P || !F0C.ready || !(P.d > 0)) return;
+    const P = PORTAL; if (!P || !F0C.ready || !(P.d > 0) || !V('outro.portal', true)) return;   // v28 outro.portal false: the zoom lands on the cover itself (a finishing transition hands over to frame 0)
     c.save(); c.globalAlpha = P.d; c.globalCompositeOperation = 'source-over'; c.fillStyle = S.bg; c.fillRect(x, y, w, h);
     c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(F0C.cv, x + (w - P.pw) / 2, y + (h - P.ph) / 2, P.pw, P.ph);
     // soft edge: the frame-0 rect melts into the ground colour (feather 14 % of its width, shrinking to 0 as the zoom lands, so the last frame is exact)
@@ -786,7 +786,7 @@ export function createFilm({ D, assets, aspect = '916' }) {
   function drawEditorial() {
     const cv = editorial(), N = port ? 7 : 10, cw = W / N, sp = V('ground.drift', 1), AKC_cols = V('ground.akira', true) ? akiraCols(N, cw) : [];
     for (let i = 0; i < N; i++) { const dir = hash(i * 3.7 + 1) < 0.5 ? -1 : 1, k = 1 + Math.floor(hash(i * 5.3 + 2) * 2), off0 = ((TC / LC) * k * dir * H * sp) % H;
-      const f = Math.floor(TC * FPS), kick = kickEnv[Math.max(0, Math.min(kickEnv.length - 1, Math.floor((TC - PRE) * FPS)))] || 0, jolt = TC > PRE && kick > 0.75 && hash(i * 11.1 + Math.floor(TC * 8)) > 0.7;
+      const f = Math.floor(TC * FPS), kick = kickEnv[Math.max(0, Math.min(kickEnv.length - 1, Math.floor((TC - PRE) * FPS)))] || 0, jolt = V('ground.jolt', true) && TC > PRE && kick > 0.75 && hash(i * 11.1 + Math.floor(TC * 8)) > 0.7;
       const jx = jolt ? (hash(f * 1.3 + i) - 0.5) * 14 : 0, jy = jolt ? (hash(f * 2.1 + i) - 0.5) * 40 : 0, off = ((off0 + jy) % H + H) % H, sx = i * cw;
       c.drawImage(cv, sx, 0, cw, H, sx + jx, off, cw, H); c.drawImage(cv, sx, 0, cw, H, sx + jx, off - H, cw, H);
       if (V('ground.akira', true)) { const ak = AKC_cols[i]; c.drawImage(ak, sx + jx, off); c.drawImage(ak, sx + jx, off - H); }
@@ -923,8 +923,8 @@ export function createFilm({ D, assets, aspect = '916' }) {
     { const vl = L.videoLayer; if (vl && vl.w) { const pw = W * (port ? 0.46 : 0.30), ph = pw * vl.h / vl.w, pm = W * 0.03; videoDraw('pip', W - pw - pm, pm * 1.6, pw, ph); } }   // picture-in-picture corner
     videoDraw('full', 0, 0, W, H);   // v19 video layer, full frame (screen space, over the windows, under halation / overlays)
     if (!L.isLight(S)) L.halation(c, V('fx.halation', 0.16) * (zo ? 1 - zo.e : 1));   // v25: the halation leaves with the zoom (frame 0 has none)
-    if (L.openFx) INTRO.streak(c, L.openFx.px, L.openFx.py, L.openFx.dl);
-    if (zo) INTRO.streak(c, zo.px, zo.py, zo.dl);   // v25: radial motion blur of the zoom, about its fixed point   // v13 intro: directional streak copies on the opening dolly-out
+    if (L.openFx) INTRO.streak(c, L.openFx.px, L.openFx.py, L.openFx.dl * V('fx.streak', 1));
+    if (zo) INTRO.streak(c, zo.px, zo.py, zo.dl * V('fx.streak', 1));   // v25: radial motion blur of the zoom, about its fixed point   // v13 intro: directional streak copies on the opening dolly-out
     result(t); hud(t, ev.shot(b)); brutalFrame(t); social(t, false); outroDialog(t); terminal(t); textCues(t); textures(t); mouse(filmT, cam);
     flash(t);
     userEffects(c, t, b, ev, { beat: BEAT, accent: S.hot });   // v27: the user's Effects track (ufx.* clips), post pass

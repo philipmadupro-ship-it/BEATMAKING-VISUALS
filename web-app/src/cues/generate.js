@@ -40,7 +40,10 @@ export function generateSheet({ bars = 16, labels = [], look = 'exe', stage = 'n
   const ids = Object.keys(LAYOUT[look][aspect]), dropBars = []; for (let k = 0; k < NB; k++) if (lab(k) === 'drop' && (k === 0 || lab(k - 1) !== 'drop')) dropBars.push(k);
   sheet.base.look = look; sheet.base.stage = stage;
   if (look === 'player') sheet.base['meter.session.span'] = 1;
-  if (look === 'player') sheet.base['result.on'] = false;   // v17: no end card: the film ends inside the hero cover and loops into the intro   // v14.2: the player waveform shows one bar = twice the detail
+  if (look === 'player') sheet.base['result.on'] = false;
+  // v28 POLISH (docs/MOTION-v28.md, "less movement, more intention"): no on-screen cursor (and no click sounds), no per-kick camera punch,
+  // depth-of-field and radial smear cut to a hint, the background columns drift without jolting
+  if (look === 'player') Object.assign(sheet.base, { 'intro.openEase': 'glide', 'cursor.on': false, 'fx.punch': 0, 'fx.dofAmt': 0.4, 'fx.streak': 0.22, 'ground.jolt': false });   // v17: no end card: the film ends inside the hero cover and loops into the intro   // v14.2: the player waveform shows one bar = twice the detail
   // camera
   const cam = [];
   const push = (bar, id, hold, ease = 'easeInOut', dur = 1) => { cam.push(key(bar * 4, id, { transition: 'push', dur, ease })); cam.push(key((bar + hold) * 4, 'wide', { transition: 'push', dur, ease })); };
@@ -64,7 +67,7 @@ export function generateSheet({ bars = 16, labels = [], look = 'exe', stage = 'n
     // wide -> push into the window (DUR beats, landing ON the bar) -> hold HOLD beats -> back to wide (OUT beats); never panel-to-panel travel. A 'wide'
     // slot adds nothing (the camera is already wide): it is the long breath the two CTAs land on. The drop push (intro) and the hero ending stay in.
     const HOLD = preset === 'calm' ? 4 : 2, OUT = preset === 'calm' ? 4 : 2;
-    for (; bar < NB - 4; bar += STEP) { const id = seq.next(); if (id === 'wide') { wides.push(bar); continue; } cam.push(key(bar * 4, id, { transition: 'push', dur: DUR, ease: 'spring' })); cam.push(key(bar * 4 + HOLD + OUT, 'wide', { transition: 'push', dur: OUT, ease: 'spring' })); }   // v19.1: YouTube 16:9 moves are calmer (3 beats)
+    for (; bar < NB - 4; bar += STEP) { const id = seq.next(); if (id === 'wide') { wides.push(bar); continue; } cam.push(key(bar * 4, id, { transition: 'push', dur: DUR, ease: 'glide' })); cam.push(key(bar * 4 + HOLD + OUT, 'wide', { transition: 'push', dur: OUT, ease: 'glide' })); }   // v19.1: YouTube 16:9 moves are calmer (3 beats)
     if (preset === 'full') sheet.base['outro.end'] = 'stop';
     if (wides[0] != null) { sheet.base['social.cta1.at'] = wides[0] * 4 + 1; sheet.base['social.cta1.len'] = 4; }
     if (wides[1] != null) { sheet.base['social.cta2.at'] = wides[1] * 4 + 1; sheet.base['social.cta2.len'] = 4; }
@@ -73,7 +76,7 @@ export function generateSheet({ bars = 16, labels = [], look = 'exe', stage = 'n
     { const neg = (() => { for (let k2 = 4; k2 < NB - 1; k2++) if ((k2 - 2) % 4 === 0 && lab(k2) === 'drop') return k2; return 9; })(), T0 = [[2 * 4 + 3, 0, 5], [4 * 4 + 1, 1, 5], [neg * 4 + 1, 2, 5], [(NB - 4) * 4 + 1, 3, 4]];
       const busy = (b2) => [sheet.base['social.cta1.at'], sheet.base['social.cta2.at']].some((a2) => a2 != null && b2 + 5 > a2 && b2 < a2 + 4);
       sheet.tracks.push(track('term.line', 'clip', 'text', T0.filter(([b2]) => b2 < (NB - 3) * 4 && !busy(b2)).map(([b2, v, d]) => key(b2, v, { dur: d })))); }
-    if (ids.includes('stage') && NB >= 8) { cam.push(key((NB - 3) * 4, 'stage', { transition: 'push', dur: 2, ease: 'spring' })); sheet.tracks.push(track('intro.open', 'number', 'stage', [key(0, 3, { ease: 'step' })]));
+    if (ids.includes('stage') && NB >= 8) { cam.push(key((NB - 3) * 4, 'stage', { transition: 'push', dur: 2, ease: 'glide' })); sheet.tracks.push(track('intro.open', 'number', 'stage', [key(0, 3, { ease: 'step' })]));
       }   // v25: the hero visit before the end = the CLOSE PROJECT? dialog, then the infinite zoom into the hero cover that becomes frame 0 (film.js outroZoom)
   } else if (preset === 'default') {
     const rot = FOCUS_PLAN[look].map(([, id, n]) => [id, n]), used = [];
@@ -117,7 +120,7 @@ export function generateSheet({ bars = 16, labels = [], look = 'exe', stage = 'n
   sheet.tracks.push(track('fx.flash', 'event', 'fx', flash));
   sheet.tracks.push(track('fx.glitch', 'clip', 'fx', []));
   // v15 scroll-stop: the first drop phrase bar after the lab opens (intro + >= 2 bars, on a 4-bar phrase) plays as the white negative (whole frame inverted for 1 bar, hard in / hard out); player look only
-  sheet.tracks.push(track('fx.invert', 'clip', 'fx', look === 'player' ? (() => { const ib = NB >= 8 ? 2 : 0; for (let k2 = ib + 2; k2 < NB - 1; k2++) if ((k2 - ib) % 4 === 0 && lab(k2) === 'drop') return [key(k2 * 4, true, { dur: 4 })]; return []; })() : []));
+  sheet.tracks.push(track('fx.invert', 'clip', 'fx', look === 'player' && meta.negative === true ? (() => { const ib = NB >= 8 ? 2 : 0; for (let k2 = ib + 2; k2 < NB - 1; k2++) if ((k2 - ib) % 4 === 0 && lab(k2) === 'drop') return [key(k2 * 4, true, { dur: 4 })]; return []; })() : []));
   if (look === 'player') sheet.base['meter.session.style'] = 'blocks';
   // v11/v13 intro (2 bars at the clip start). START (v13): nothing is static: on beat 1 (t = 0) the cards fan out of one stack and the player
   // rises into place (intro.enter, linear 0 -> 1 over beats 0-2; the shapes are in intro.js: the fan lands on beat 2, the player on beat 3).
@@ -151,7 +154,8 @@ export function generateSheet({ bars = 16, labels = [], look = 'exe', stage = 'n
     void browse; void s0;
     sheet.tracks.push(track('intro.enter', 'number', 'stage', [key(F0, 1, { ease: 'step' })]));   // v22: the sphere needs no fan-out
     sheet.tracks.push(track('intro.select', 'enum', 'stage', [key(sb(M.select), true, { ease: 'step' })]));
-    sheet.tracks.push(track('intro.push', 'number', 'stage', [key(0, 0, { ease: 'step' }), key(1, 1, { ease: 'step' })]));
+    // v28 polish (continuity): the beat after the click is a real push into the cover (eases out to rest on the cut), not a held card + jump
+    sheet.tracks.push(track('intro.push', 'number', 'stage', [key(0, 0, { ease: look === 'player' ? 'standard' : 'step' }), key(1, 1, { ease: 'step' })]));
   } else if (NB >= 8) {
     // v17.1: the cover-flow OPENS on the beat's cover (cover 0, so frame 0 = the loop's last frame), browses to the other covers and comes back:
     // 0 -> 1 -> 2 -> 1 -> 0, one eased snap per beat, landing on beats 3, 4, 5, 6; the push still ends on cover 0 (the match cut)

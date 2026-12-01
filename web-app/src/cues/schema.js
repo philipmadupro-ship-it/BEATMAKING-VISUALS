@@ -11,7 +11,7 @@ export const SNAPS = { bar: 4, beat: 1, '1/8': 0.5, '1/16': 0.25, off: 0 };
 /** Track kinds. number/color interpolate with the left key's ease; enum/bool/text step; shot = camera move; clip has a
  *  duration (text cues, glitch, logo hero); event is instantaneous (1-frame flash). */
 export const KINDS = ['number', 'color', 'enum', 'bool', 'text', 'shot', 'clip', 'event'];
-export const EASE_IDS = ['step', 'linear', 'easeInOut', 'expoOut', 'backOut', 'emphasized', 'standard', 'spring'];   // v23: the player's eases survive a JSON round trip (were reset to easeInOut on import)
+export const EASE_IDS = ['step', 'linear', 'easeInOut', 'expoOut', 'backOut', 'emphasized', 'standard', 'spring', 'glide'];   // v23: the player's eases survive a JSON round trip (were reset to easeInOut on import)
 // v16.1 cubic-bezier easings (LottieFiles motion-design skill, timing tables: MD3 Emphasized for entrances, MD3 Standard on-screen; 0 % overshoot = glass)
 function bez(x1, y1, x2, y2) { const B = (t, a, b2) => 3 * a * t * (1 - t) * (1 - t) + 3 * b2 * t * t * (1 - t) + t * t * t;
   return (x) => { if (x <= 0) return 0; if (x >= 1) return 1; let lo = 0, hi = 1, t = x; for (let i = 0; i < 28; i++) { t = (lo + hi) / 2; if (B(t, x1, x2) < x) lo = t; else hi = t; } return B(t, y1, y2); }; }
@@ -19,6 +19,8 @@ export const EASES = {
   emphasized: bez(0.05, 0.7, 0.1, 1), standard: bez(0.2, 0, 0, 1),
   // v17 closed-form critically damped spring step response, x = 1 - (1 + w u) e^(-w u), normalised to land exactly at u = 1 (no overshoot: glass)
   spring: (x) => { if (x <= 0) return 0; if (x >= 1) return 1; const w = 9, f = (u) => 1 - (1 + w * u) * Math.exp(-w * u); return f(x) / f(1); },
+  // v28 polish: minimum-jerk quintic (velocity AND acceleration 0 at both ends): the camera leaves gently and settles without a creep or a snap
+  glide: (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (10 - 15 * x + 6 * x * x)),
   step: () => 0,
   linear: (x) => x,
   easeInOut: (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2),         // power2.inOut

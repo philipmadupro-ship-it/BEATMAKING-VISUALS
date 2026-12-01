@@ -10,6 +10,8 @@
 //   --tags <json>       override any on-screen text (deep-merged over tags.default.json)
 //   --aspect <a>        9:16 | 16:9                                       (default 9:16)
 //   --len <s>           15 | 30 | 60 (any; rounded to whole bars)         (default 30)
+//   --tp <dBTP>         true-peak ceiling of the master (default -1; use -2.2 for a lossy source)
+//   --set k=v[,k=v]     v28: cue-sheet base overrides, e.g. --set outro.portal=false
 //   --start-bar <n>     force the section (song bar number); default = one bar before the first drop that fits
 //   --title <text>      on-screen title (default from the filename)
 //   --out <mp4>         output path (default out/v8/<look>-<stage>-<916|169>-<len>s.mp4)
@@ -68,6 +70,7 @@ if (stale() || args.rebuild) {
   const a = ['tools/clipdata.py', '--beat', beat, '--len', String(len), '--id', id];
   if (args['start-bar']) a.push('--start-bar', String(args['start-bar']));
   if (args.title) a.push('--title', String(args.title));
+  if (args.tp !== undefined) a.push('--tp', String(args.tp));   // v28: true-peak ceiling of the master (default -1 dBTP); a lossy (AAC / MP3) source needs ~-2.2 to stay <= -1 dBTP after the AAC mux
   console.log(run(PY, a, { cwd: ROOT, quiet: true }).trim().split('\n').pop());
 }
 if (ENGINE === 'v9') {   // meters v2 streams (scope / polar / levels / M-S spectra) from the web app's analysis code
@@ -98,6 +101,9 @@ if (ENGINE === 'v9') {
   // explicit --look / --stage flags win over the sheet's tracks
   for (const [p, v] of [['look', look], ['stage', stage]]) { sheet.base[p] = v; for (const tr of sheet.tracks) if (tr.path === p) tr.keys = [{ ...(tr.keys[0] || {}), b: 0, v }]; }
   if (args.hook !== undefined) sheet.base['social.hookIdx'] = +args.hook;   // v19.1 A/B hook variant (tags social.hooks)
+  // v28 --set path=value[,path=value]: base-value overrides on top of the sheet (numbers / true / false parsed), e.g. --set outro.portal=false
+  if (args.set) for (const kv of String(args.set).split(',')) { const i = kv.indexOf('='); if (i < 1) continue; const k = kv.slice(0, i).trim(), r = kv.slice(i + 1).trim();
+    sheet.base[k] = r === 'true' ? true : r === 'false' ? false : r !== '' && !isNaN(+r) ? +r : r; }
   // v11 --intro on|off (default on): the 2-bar player + cover-flow intro at the clip start; off = start in the lab (as v10)
   const introFlag = args.intro === undefined ? null : !/^(off|0|false|no)$/i.test(String(args.intro));
   if (introFlag === false) { sheet.base['intro.on'] = false; sheet.tracks = sheet.tracks.filter((tr) => !tr.path.startsWith('intro.')); }
@@ -113,7 +119,8 @@ if (ENGINE === 'v9') {
     for (const tr of sheet.tracks) if (tr.path === 'camera.shot') for (const k of tr.keys) if (k.v !== 'wide') w.push(T2(k.b - (k.dur ?? 1)) - 0.02);
     for (const kk of ['cta1', 'cta2']) { const at = sheet.base[`social.${kk}.at`], ln = sheet.base[`social.${kk}.len`]; if (at != null) w.push(T2(at + (ln ?? 8)) - 0.02); }
     if (IBb && D.duration > T2(IBb + 16)) w.push((sheet.base['outro.mode'] ?? 'dialog') === 'dialog' ? D.duration - T2(STOPE ? 4 : 9) - 0.02 : D.duration - 2 * 4 * BT - T2(3) - 0.02);   // v23: full beat (stop) = the dialog 6.5 .. 4 beats before the end   // v21: the x of JOIN / CREATE PROJECT (E-9 beats)
-    CLICKS = w.filter((x) => x + PRE >= 0 && x < D.duration).map((x) => +(x + PRE).toFixed(4)); }
+    CLICKS = w.filter((x) => x + PRE >= 0 && x < D.duration).map((x) => +(x + PRE).toFixed(4));
+    if (sheet.base['cursor.on'] === false) CLICKS = []; }   // v28: no cursor on screen = no mouse clicks in the mix
   // v22.2 lab / computer SFX timeline (tools/sfx.py): the same moments the film shows: start swell, hook bleep + typing, sphere whir, lock-on, card title typing,
   // play boot, CTA bleeps + typing, terminal chirps + typing, the CLOSE PROJECT bleep + typing. Text lengths come from the film's own tags.
   if (look === 'player' && !args.test && !/^(off|0|false|no)$/i.test(String(args.sfx ?? 'on'))) { const { DEFAULT_TAGS } = await import('./film/v9/src/v8/tags.js');
