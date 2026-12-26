@@ -275,8 +275,13 @@ await page.keyboard.press('Control+Shift+z');
 await page.keyboard.press('Escape'); await page.keyboard.press('Home');
 await page.click('[data-tab=captions]');
 await page.fill('#captions textarea[aria-label=Lyrics]', 'first line of the verse\nsecond line comes in\nthird one');
+await ev(() => window.u2cCut.edit((p) => { p.capStyle.words = 2; }));
 await page.click('#captions button:has-text("Place on bars")');
-let caps = (await P()).captions; const spb = 60 / bpm, start = await ev(() => window.u2cCut.startSec());
+ok('Place on bars groups by words a line', (await P()).captions.every((l) => l.words.length <= 2) && (await P()).captions.length === 6, (await P()).captions.map((l) => l.words.length).join(''));
+await ev(() => window.u2cCut.edit((p) => { p.capStyle.words = 8; }));
+await page.click('#captions button:has-text("Place on bars")');
+let caps = (await P()).captions;
+await ev(() => window.u2cCut.edit((p) => { p.capStyle.words = 4; })); const spb = 60 / bpm, start = await ev(() => window.u2cCut.startSec());
 ok('paste lyrics on bars', caps.length === 3 && Math.abs(caps[0].s - start) < 1e-6 && Math.abs(caps[1].s - caps[0].s - 4 * spb) < 1e-6);
 await page.fill('#captions .capline input >> nth=1', 'second line was fixed by me'); await page.press('#captions .capline input >> nth=1', 'Enter');
 ok('edit a line', (await P()).captions[1].words.map((w) => w.w).join(' ') === 'second line was fixed by me');
@@ -308,7 +313,7 @@ ok('tap to time', caps.length === 2 && caps[1].s - caps[0].s > 0.5 && caps[1].s 
 await page.click('#captions button:has-text("Tap to time")'); await wait(300); await page.keyboard.press('Escape');
 ok('Escape cancels tapping', (await P()).captions.length === 2 && !(await ev(() => window.u2cCut.clock.playing)));
 // transcription (stubbed model)
-await page.click('#captions button:has-text("Transcribe")');
+await page.click('#captions button.btn:has-text("Transcribe")');
 await page.waitForFunction(() => window.u2cCut.S.p.captions.some((l) => l.words.some((w) => w.w === 'sleep')), null, { timeout: 30000 });
 caps = (await P()).captions;
 ok('transcribe the beat (STUBBED model): words land in song time, grouped in lines', Math.abs(caps[0].s - (start + 0.5)) < 0.01 && caps.length >= 2);
@@ -356,6 +361,92 @@ for (const t of names) {
 }
 ok(`all ${names.length} templates apply, every cut on the grid`, !bad.length, bad.join(' '));
 await page.click('[data-tab=project]');
+
+// ---------------------------------------------------------------- bar 1, section placement, the user's words, key
+await page.click('[data-tab=project]'); await page.keyboard.press('Escape');
+await ev(() => window.u2cCut.setSection(6, 8)); await fixture();
+const g0 = await ev(() => ({ t0: window.u2cCut.S.track.t0, start: window.u2cCut.startSec(), spb: window.u2cCut.spb() }));
+const near = (x, y, m) => { const d = (((x - y) % m) + m) % m; return Math.min(d, m - d) < 1e-6; };
+await edit('Bar 1: one beat later', () => page.click('#beatcard button:has-text("beat ▸")'), async () => { const n = await ev(() => ({ t0: window.u2cCut.S.track.t0, start: window.u2cCut.startSec(), p: window.u2cCut.S.p.t0 })); return near(n.t0, g0.t0 + g0.spb, 4 * g0.spb) && n.p != null && Math.abs(n.start - g0.start - g0.spb) < 1e-6; });
+await page.click('#beatcard button:has-text("+10 ms")');
+const g1 = await ev(() => ({ t0: window.u2cCut.S.track.t0, start: window.u2cCut.startSec() }));
+ok('Bar 1: +10 ms moves the grid and the section with it', Math.abs(g1.start - g0.start - g0.spb - 0.01) < 1e-6);
+await wait(900); await page.reload(); await ready();
+ok('Bar 1 survives reload', Math.abs(await ev(() => window.u2cCut.S.track.t0) - g1.t0) < 1e-6 && Math.abs(await ev(() => window.u2cCut.startSec()) - g1.start) < 1e-6);
+await ev(() => window.u2cCut.timeline.fit());
+const rr = await page.locator('#ruler').boundingBox(), zz = await ev(() => window.u2cCut.S.zoom);
+await page.mouse.click(rr.x + 6 * zz, rr.y + 26, { button: 'right' });
+const here = await ev(() => window.u2cCut.startSec() + 6 * window.u2cCut.spb());
+await page.click('.menu button:has-text("Set bar 1 here")');
+ok('right-click the ruler: Set bar 1 here', near(await ev(() => window.u2cCut.S.track.t0), here, 4 * g0.spb));
+await ev(() => window.u2cCut.edit((p) => { p.t0 = null; }));
+
+const placed = () => ev(async () => { const app = window.u2cCut, p = app.S.p, T = app.S.track, lead = app.TEMPLATES.find((t) => t.id === p.template).lead ?? 1; const { defaultSection, dropBeat } = await import('./src/cut/templates.js'); return { start: p.startBar, want: defaultSection(T, p.bars * T.barDur, lead).startBar, drop: dropBeat(T, p.startBar, p.bars), lead }; });
+await page.click('[data-tab=templates]');
+await ev(() => window.u2cCut.edit((p) => { p.hand = false; p.bars = 8; p.startBar = 0; }));
+const bad2 = [];
+for (const t of await ev(() => window.u2cCut.TEMPLATES.map((t) => t.id))) { await page.click(`.tpl[data-id="${t}"]`); const r = await placed(); if (r.start !== r.want || r.drop !== r.lead * 4) bad2.push(`${t}:${r.start}/${r.want} lead ${r.lead} drop beat ${r.drop}`); }
+ok('every template puts the section `lead` bars before the drop', !bad2.length, bad2.join(' '));
+await ev(() => window.u2cCut.setSection(9, 8)); await page.click('.tpl[data-id=cookup]');
+ok('a section placed by hand stays put', (await placed()).start === 9);
+await ev(() => window.u2cCut.edit((p) => { p.hand = false; p.copy = {}; }));
+
+// words
+await page.click('.tpl[data-id=cookup]');
+const hookOf = async () => (await P()).texts.filter((t) => t.ck === 'hook').map((t) => t.text);
+ok('templates give their titles roles', (await hookOf()).length > 0);
+await page.click('[data-tab=project]'); await page.keyboard.press('Escape');
+await page.fill('#props input[aria-label=Hook]', 'my own hook'); await page.press('#props input[aria-label=Hook]', 'Enter');
+await page.fill('#props input[aria-label="Call to action"]', 'cop the beat'); await page.press('#props input[aria-label="Call to action"]', 'Enter');
+await page.click('#props button:has-text("Add title")'); await page.fill('#props textarea', 'kept title'); await click('V1', 10);
+await page.click('[data-tab=templates]'); await page.click('.tpl[data-id=flip]');
+let tx = (await P()).texts;
+ok('switching template keeps the hook words and the added title', tx.some((t) => t.ck === 'hook' && t.text === 'my own hook') && tx.some((t) => t.text === 'kept title' && t.own), tx.map((t) => `${t.ck || ''}:${t.text}`).join(' | '));
+ok('thumbnails and Export several use the same words', await ev(() => window.u2cCut.templated('versus').texts.some((t) => t.text === 'my own hook')));
+await page.click('[data-tab=project]');
+
+// key
+ok('key read from the file name', await ev(() => window.u2cCut.S.p.key === 'A min'), await ev(() => window.u2cCut.S.p.key));
+await ev(() => window.u2cCut.applyTemplate('typebeat'));
+await page.fill('#beatcard input[aria-label=Key]', 'F# maj'); await page.press('#beatcard input[aria-label=Key]', 'Enter');
+ok('an edited key shows in the beat card and the titles', /F# maj/.test(await page.textContent('#beatcard .meta')) && (await P()).texts.some((t) => t.text.includes('F# maj')) && (await P()).key === 'F# maj');
+
+// ---------------------------------------------------------------- timeline, monitor, properties
+await fixture(); await page.keyboard.press('Escape');
+const laneH = (l) => ev((l) => document.querySelector(`#lanes .lane[data-lane=${l}]`).offsetHeight, l);
+const fill = await ev(() => { const m = document.querySelector('.tl-main'); return [document.querySelector('#tlLabels').scrollHeight, m.clientHeight]; });
+ok('lanes use the timeline height, V1 and audio first', (await laneH('V1')) > 44 && (await laneH('A1')) > 44 && fill[0] > fill[1] * 0.85 && fill[0] <= fill[1] + 1, `V1 ${await laneH('V1')} A1 ${await laneH('A1')} ${fill}`);
+const h1 = await laneH('V1'), rs = await page.locator('.lab[data-lane=V1] .rs').boundingBox();
+await drag({ x: rs.x + 30, y: rs.y + 2 }, { x: rs.x + 30, y: rs.y + 32 });
+ok('drag a lane edge', Math.abs((await laneH('V1')) - h1 - 30) <= 3, `${h1} -> ${await laneH('V1')}`);
+await page.dblclick('.lab[data-lane=V1] .rs');
+ok('double-click the edge resets the lane', Math.abs((await laneH('V1')) - h1) <= 1, `${await laneH('V1')}`);
+ok('tools are icons, mute is a plain M', (await page.locator('.tools button svg').count()) === 4 && await ev(() => getComputedStyle(document.querySelector('[data-mute=beat]')).textDecorationLine === 'none'));
+await click('V1', 2); await ev(() => window.u2cCut.seek(20));
+await page.selectOption('#props select[aria-label=Layout]', 'card');
+ok('more than four choices is a drop-down; a change brings the playhead into the clip', (await clips('V1'))[0].region === 'card' && await ev(() => window.u2cCut.S.playhead < 8));
+await page.click('#props button[aria-label="Reset Motion"]');
+ok('per-section reset', (await clips('V1'))[0].region === 'full');
+await page.click('#props .fold:has-text("Motion")');
+ok('sections fold', !(await page.isVisible('#props select[aria-label=Layout]')));
+await page.click('#props .fold:has-text("Motion")');
+await page.mouse.move(5, 5); await ev(() => window.u2cCut.draw()); await wait(300);
+const vr = await page.locator('#view').boundingBox();
+await edit('corner handle scales the clip', () => drag({ x: vr.x + 4, y: vr.y + 4 }, { x: vr.x - vr.width * 0.1, y: vr.y - vr.height * 0.1 }), (b, x) => x.clips[0].scale > 1.1);
+await fixture(); await page.keyboard.press('Escape'); await page.keyboard.press('Home');
+await ev(() => window.u2cCut.addTitle(0)); await wait(300);
+const titleAt = () => ev(() => { const app = window.u2cCut, v = document.querySelector('#view'), r = v.getBoundingClientRect(), q = app.S.hits.find((h) => h.kind === 'text'), k = r.width / v.width; return { x: r.left + q.box[0] * k, y: r.top + q.box[1] * k, w: q.box[2] * k, h: q.box[3] * k }; });
+let tb = await titleAt();
+await page.mouse.dblclick(tb.x + tb.w / 2, tb.y + tb.h / 2);
+ok('double-click a title in the picture edits it there', await page.isVisible('#frame textarea.inline'));
+await page.keyboard.type('typed on screen'); await shot('08-inline.png'); await page.keyboard.press('Enter');
+ok('typed on the picture: saved', (await P()).texts.at(-1).text === 'typed on screen' && !(await page.isVisible('#frame textarea.inline')));
+tb = await titleAt(); await shot('09-handles.png');
+await edit('corner handle resizes a title', () => drag({ x: tb.x + tb.w - 1, y: tb.y + tb.h - 1 }, { x: tb.x + tb.w + 40, y: tb.y + tb.h + 20 }), (b, x) => x.texts.at(-1).size > b.texts.at(-1).size);
+const s1 = (await P()).texts.at(-1).size;
+await page.mouse.move(vr.x + vr.width / 2, vr.y + vr.height / 2); await page.mouse.wheel(0, -100); await wait(500);
+ok('wheel resizes a title', (await P()).texts.at(-1).size > s1);
+ok('new title styles, alignment and caption accent are offered', (await page.locator('#props select[aria-label=Style] option[value=editorial]').count()) === 1 && (await page.locator('#props .seg[aria-label=Align]').count()) === 1 && (await page.locator('#captions select[aria-label=Accent]').count()) === 1);
 
 // ---------------------------------------------------------------- layout at 1280x720
 await page.click('[data-tab=templates]'); await page.click('.tpl[data-id=typebeat]'); await page.click('[data-tab=project]');

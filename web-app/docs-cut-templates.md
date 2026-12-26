@@ -47,3 +47,14 @@ are unchanged.
   Stem Stack's layer names are placeholders, rename or retime them to match the arrangement.
 - Do not say "the sample" or "guess the sample" about a beat that has none.
 - Rate the Drop works without footage (the U2C scope look sits in the middle card).
+
+## How a template is laid out
+
+- `lead`: bars of build before the drop that the template asks for (4 for flip, guess, versus, stems, fourup; 2 for rate;
+  1 for the rest). `defaultSection(track, sec, lead)` keeps at most half the section for it.
+- Every title has a `role` (`hook`, `sub`, `chip`, `cta`), so the app can keep your words when you switch templates. The
+  progress bar and beat dots have none.
+- Sizes are pixels on a 1080 px frame: hooks 84 to 110, supporting lines 54 or more, captions 84.
+- Text styles: `box`, `pill`, `outline`, `clean`, `native` (plain app text), `editorial` (usually with `align: 'left'`,
+  where `x` is the left edge) and `hand` (Caveat).
+- A caption that would sit on a title moves above or below it, inside 15 to 78 % of the height.

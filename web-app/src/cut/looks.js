@@ -15,7 +15,7 @@ export function createLooks(get, onReady) {
   function sync() {
     const { project: p, track, buffer, inT, outT } = get();
     app.store.session = { track, buffer };
-    app.store.project = { inT, outT, title: p.title, key: track.key, aspect: p.aspect === '169' ? '169' : '916', export: { loudness: -14 }, producer: p.handle };
+    app.store.project = { inT, outT, title: p.title, key: p.key || track.key, aspect: p.aspect === '169' ? '169' : '916', export: { loudness: -14 }, producer: p.handle };
     return app.store.project;
   }
   function entry() { const p = sync(); return app.clip.entry(p.inT, p.outT, { onReady }); }

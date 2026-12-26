@@ -41,41 +41,62 @@ function drawClip(g, W, H, c, b, src, p) {
 
 const SANS = '"Space Grotesk", "Instrument Sans", system-ui, sans-serif';
 const DISPLAY = '"Akira Expanded", "Unbounded", "Space Grotesk", sans-serif';
+const HAND = '"Caveat", "Space Grotesk", cursive';
+// canvas text does not start a font download by itself
+if (typeof document !== 'undefined' && document.fonts) for (const f of ['700 40px "Caveat"', '700 40px "Space Grotesk"', '800 40px "Unbounded"']) document.fonts.load(f).catch(() => {});
 function wrap(g, words, maxW) {
   const lines = [[]]; let w = 0; const sp = g.measureText(' ').width;
   words.forEach((word, i) => { const ww = g.measureText(word).width; if (w && w + sp + ww > maxW) { lines.push([]); w = 0; } lines[lines.length - 1].push({ word, i, ww }); w += (w ? sp : 0) + ww; });
   return lines.map((l) => ({ l, w: l.reduce((a, q) => a + q.ww, 0) + sp * Math.max(0, l.length - 1) }));
 }
-/** Draw a text block centred on (x, y); returns its box. `colorOf(i)` colours single words. */
-export function drawText(g, W, H, t, colorOf = null, boxOf = -1) {
-  let px = t.size * Math.min(W, H) / 1080; const display = t.style === 'outline' || t.style === 'clean';
+/** The same number of lines at the narrowest width that still gives it, so one word is not left alone. */
+function balanced(g, words, maxW) {
+  let rows = wrap(g, words, maxW), lo = 0, hi = maxW;
+  if (rows.length < 2) return rows;
+  const n = rows.length;
+  for (let i = 0; i < 14; i++) { const mid = (lo + hi) / 2, r = wrap(g, words, mid); if (r.length > n) lo = mid; else { hi = mid; rows = r; } }
+  return rows;
+}
+const dark = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const v = parseInt(m[1], 16); return 0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255) < 128; };
+/**
+ * Draw a text block centred on (x, y), or with `align: 'left'` starting at x; returns its box. `colorOf(i)` colours single
+ * words, `boxOf` sets one word on an `accent` block, `dry` only measures.
+ * Styles: box, pill, outline, clean, native (plain app text: thin black outline), editorial (tight, soft shadow), hand, none.
+ */
+export function drawText(g, W, H, t, colorOf = null, boxOf = -1, { dry = false, accent = '#ffffff' } = {}) {
+  const hand = t.style === 'hand', display = t.style === 'outline' || t.style === 'clean', boxed = t.style === 'box' || t.style === 'pill';
+  let px = t.size * Math.min(W, H) / 1080 * (hand ? 1.2 : 1); // Caveat is small on its em
   g.save();
-  const font = () => { g.font = `${display ? 800 : 700} ${px}px ${display ? DISPLAY : SANS}`; };
+  const font = () => { g.font = `${display ? 800 : 700} ${px}px ${hand ? HAND : display ? DISPLAY : SANS}`; };
   font(); g.textBaseline = 'middle'; g.textAlign = 'left';
   const str = t.upper ? String(t.text).toUpperCase() : String(t.text), words = str.split(/\s+/).filter(Boolean);
   // 12-88 % of the width, box padding included: a word too long for that shrinks the block
-  const pad = () => (t.style === 'box' || t.style === 'pill' ? px * 0.7 : 0);
+  const left = t.align === 'left', x0 = left ? Math.min(W * 0.6, Math.max(W * 0.12, t.x * W)) : t.x * W, room = left ? W * 0.88 - x0 : W * 0.76;
+  const pad = () => (boxed ? px * 0.7 : 0);
   const widest = Math.max(0, ...words.map((w) => g.measureText(w).width)) + pad();
-  if (widest > W * 0.76) { px *= W * 0.76 / widest; font(); }
-  const rows = wrap(g, words, W * 0.76 - pad()), lh = px * 1.28, sp = g.measureText(' ').width;
-  const bw = Math.max(0, ...rows.map((r) => r.w)), bh = rows.length * lh, cx = t.x * W, top = t.y * H - bh / 2;
+  if (widest > room) { px *= room / widest; font(); }
+  const rows = balanced(g, words, room - pad()), lh = px * (t.style === 'editorial' ? 1.08 : hand ? 1 : 1.28), sp = g.measureText(' ').width;
+  const bw = Math.max(0, ...rows.map((r) => r.w)), bh = rows.length * lh, top = t.y * H - bh / 2;
+  const box = [left ? x0 : x0 - bw / 2 - px * 0.35, top, bw + px * 0.7, bh];
+  if (dry) { g.restore(); return box; }
   rows.forEach((row, r) => {
-    let x = cx - row.w / 2; const y = top + r * lh + lh / 2;
-    if (t.style === 'box' || t.style === 'pill') {
+    let x = left ? x0 + (boxed ? px * 0.35 : 0) : x0 - row.w / 2; const y = top + r * lh + lh / 2;
+    if (boxed) {
       g.fillStyle = t.style === 'pill' ? 'rgba(255,255,255,.95)' : 'rgba(10,10,10,.86)';
       g.beginPath(); g.roundRect(x - px * 0.35, y - lh / 2, row.w + px * 0.7, lh + 1, t.style === 'pill' ? lh / 2 : px * 0.2); g.fill();
     }
     for (const q of row.l) {
-      if (q.i === boxOf) { g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(x - px * 0.14, y - lh * 0.46, q.ww + px * 0.28, lh * 0.92, px * 0.16); g.fill(); }
-      const fill = q.i === boxOf ? '#0b0b0b' : colorOf ? colorOf(q.i) : t.style === 'pill' && t.color === '#ffffff' ? '#101010' : t.color;
-      if ((t.style === 'outline' || t.style === 'none') && q.i !== boxOf) { g.lineJoin = 'round'; g.strokeStyle = '#000'; g.lineWidth = px * 0.16; g.strokeText(q.word, x, y); }
-      if (t.style === 'clean') { g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = px * 0.3; }
+      if (q.i === boxOf) { g.fillStyle = accent; g.beginPath(); g.roundRect(x - px * 0.14, y - lh * 0.46, q.ww + px * 0.28, lh * 0.92, px * 0.16); g.fill(); }
+      const fill = q.i === boxOf ? (dark(accent) ? '#ffffff' : '#0b0b0b') : colorOf ? colorOf(q.i) : t.style === 'pill' && t.color === '#ffffff' ? '#101010' : t.color;
+      const line = { outline: 0.16, none: 0.16, native: 0.11, hand: 0.1 }[t.style];
+      if (line && q.i !== boxOf) { g.lineJoin = 'round'; g.strokeStyle = '#000'; g.lineWidth = px * line; g.strokeText(q.word, x, y); }
+      if (t.style === 'clean' || t.style === 'editorial') { g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = px * 0.3; }
       g.fillStyle = fill; g.fillText(q.word, x, y); g.shadowBlur = 0;
       x += q.ww + sp;
     }
   });
   g.restore();
-  return [cx - bw / 2 - px * 0.35, top, bw + px * 0.7, bh];
+  return box;
 }
 
 /** Counters in a title: {bar} of {bars} in its span, {left} bars to go, {beat} beats to go. */
@@ -100,17 +121,31 @@ export function drawMeter(g, W, H, t, b) {
   return [x, y, w, px];
 }
 
-/** The caption line on screen at song time `st`, drawn in the chosen style. Returns its box. */
-export function drawCaption(g, W, H, p, st) {
+const meets = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+/** Vertical centre (0..1) for a caption box so it meets no title box: the free spot nearest its own, inside 15-78 %. */
+export function clearY(box, y, titles, H) {
+  const h = box[3], gap = H * 0.012, at = (cy) => [box[0], cy - h / 2, box[2], h], free = (cy) => !titles.some((t) => meets(at(cy), t));
+  if (free(y * H)) return y;
+  const spots = titles.flatMap((t) => [t[1] - gap - h / 2, t[1] + t[3] + gap + h / 2]).filter((cy) => cy - h / 2 >= H * 0.15 && cy + h / 2 <= H * 0.78 && free(cy));
+  spots.sort((a, b) => Math.abs(a - y * H) - Math.abs(b - y * H) || a - b);
+  return spots.length ? spots[0] / H : y;
+}
+
+/** The caption line on screen at song time `st`, drawn in the chosen style, moved off any title box. Returns its box. */
+export function drawCaption(g, W, H, p, st, titles = []) {
   const cs = p.capStyle; if (!cs.on) return null;
   const t = st - (cs.offset || 0), line = p.captions.find((l) => t >= l.s - 0.02 && t < l.e + 0.25);
   if (!line) return null;
   let i = line.words.findIndex((w) => t < w.e); if (i < 0) i = line.words.length - 1;
   const base = { x: 0.5, y: cs.y, size: cs.size, upper: cs.upper, color: '#ffffff', text: line.words.map((w) => w.w).join(' '), style: 'none' };
-  if (cs.preset === 'single') return drawText(g, W, H, { ...base, text: line.words[i].w, size: cs.size * 1.6, style: 'outline' });
-  if (cs.preset === 'highlight') return drawText(g, W, H, base, null, i);
-  if (cs.preset === 'karaoke') return drawText(g, W, H, base, (k) => (k <= i ? '#ffe14d' : '#ffffff'));
-  return drawText(g, W, H, { ...base, style: 'box', upper: false });
+  let look = base, colorOf = null, boxOf = -1;
+  if (cs.preset === 'single') look = { ...base, text: line.words[i].w, size: cs.size * 1.6, style: 'outline' };
+  else if (cs.preset === 'highlight') boxOf = i;
+  else if (cs.preset === 'karaoke') colorOf = (k) => (k <= i ? cs.accent || '#ffe14d' : '#ffffff');
+  else look = { ...base, style: 'box', upper: false };
+  const opts = { accent: cs.accent || '#ffffff' };
+  const y = clearY(drawText(g, W, H, look, colorOf, boxOf, { ...opts, dry: true }), look.y, titles, H);
+  return drawText(g, W, H, { ...look, y }, colorOf, boxOf, opts);
 }
 
 /**
@@ -133,6 +168,6 @@ export function drawFrame(g, p, b, env, W = ASPECTS[p.aspect].W, H = ASPECTS[p.a
     if (c.region !== 'backdrop') hits.push({ id: c.id, kind: 'clip', box: regionRect(c.region, W, H) });
   }
   if (!hidden.T1) for (const t of activeAt(p.texts, b)) hits.push({ id: t.id, kind: 'text', box: t.kind ? drawMeter(g, W, H, t, b) : drawText(g, W, H, { ...t, text: fillText(t, b) }) });
-  if (!hidden.CC) { const box = drawCaption(g, W, H, p, env.startSec + b * env.spb); if (box) hits.push({ id: 'captions', kind: 'caption', box }); }
+  if (!hidden.CC) { const box = drawCaption(g, W, H, p, env.startSec + b * env.spb, hits.filter((q) => q.kind === 'text').map((q) => q.box)); if (box) hits.push({ id: 'captions', kind: 'caption', box }); }
   return hits;
 }

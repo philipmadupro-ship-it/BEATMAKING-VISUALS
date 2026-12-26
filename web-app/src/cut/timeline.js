@@ -57,15 +57,30 @@ export function createTimeline(app) {
   };
   const LANE_NAME = { CC: 'Captions', T1: 'Titles', A1: 'Beat', A2: 'Vocal', A3: 'Footage' };
   const AUDIO_KEY = { A1: 'beat', A2: 'vocal', A3: 'footage' };
-  function labelHtml(l) {
+  function labelHtml(l, h) {
     const name = LANE_NAME[l] || (l[0] === 'T' ? '' : l);
-    const btn = l[0] === 'A' ? `<button data-mute="${AUDIO_KEY[l]}" aria-pressed="${!!(S.p.mute || {})[AUDIO_KEY[l]]}" title="Mute this track" aria-label="Mute ${name}">M</button>`
+    const btn = l[0] === 'A' ? `<button data-mute="${AUDIO_KEY[l]}" aria-pressed="${!!(S.p.mute || {})[AUDIO_KEY[l]]}" title="${(S.p.mute || {})[AUDIO_KEY[l]] ? 'Unmute' : 'Mute'} this track" aria-label="Mute ${name}">M</button>`
       : l[0] === 'T' && l !== 'T1' ? '' : `<button data-hide="${l}" aria-pressed="${!(S.p.hidden || {})[l]}" title="Show or hide this track" aria-label="Show ${name}">👁</button>`;
-    return `<div class="lab" data-lane="${l}">${name}${btn}</div>`;
+    return `<div class="lab" data-lane="${l}" style="height:${h}px">${name}${btn}<i class="rs" title="Drag to resize the track, double-click to reset"></i></div>`;
   }
 
-  function wave(canvas, buffer, fromSec, secs, color) {
-    const w = Math.min(16000, Math.max(1, Math.round(app.total() * z()))), h = 36; canvas.width = w; canvas.height = h; canvas.style.width = app.total() * z() + 'px';
+  // ---- lane heights: free room goes to V1 and the audio first, then the other video tracks; dragged heights are kept
+  const main = $('.tl-main');
+  const laneH = (() => { try { return JSON.parse(localStorage.getItem('u2c.cut.lanes')) || {}; } catch { return {}; } })();
+  const saveLanes = () => { try { localStorage.setItem('u2c.cut.lanes', JSON.stringify(laneH)); } catch {} };
+  function heights(list) {
+    const h = list.map((l) => laneH[l] || (l[0] === 'V' ? 34 : l[0] === 'A' ? 36 : 19));
+    let free = main.clientHeight - 34 - 1 - h.reduce((a, b) => a + b, 0);
+    // short window: tracks get thinner before anything has to scroll
+    for (let cut = true; free < 0 && cut;) { cut = false; list.forEach((l, i) => { if (free < 0 && !laneH[l] && h[i] > (l[0] === 'V' ? 24 : l[0] === 'A' ? 26 : 17)) { h[i]--; free++; cut = true; } }); }
+    for (const [want, cap] of [[(l) => l === 'V1' || l[0] === 'A', 96], [(l) => l[0] === 'V', 64], [(l) => l[0] === 'T' || l === 'CC', 30]]) {
+      let open = list.map((l, i) => i).filter((i) => want(list[i]) && !laneH[list[i]] && h[i] < cap);
+      while (free >= 1 && open.length) { const share = Math.max(1, Math.floor(free / open.length)); for (const i of open) { const add = Math.min(share, cap - h[i], free); h[i] += add; free -= add; } open = open.filter((i) => h[i] < cap); }
+    }
+    return h;
+  }
+  function wave(canvas, buffer, fromSec, secs, color, h) {
+    const w = Math.min(16000, Math.max(1, Math.round(app.total() * z()))); canvas.width = w; canvas.height = h; canvas.style.width = app.total() * z() + 'px';
     const g = canvas.getContext('2d'), d = buffer.getChannelData(0), sr = buffer.sampleRate; g.fillStyle = color;
     for (let x = 0; x < w; x++) {
       const a = Math.floor((fromSec + secs * x / w) * sr), b = Math.floor((fromSec + secs * (x + 1) / w) * sr); let m = 0;
@@ -90,13 +105,15 @@ export function createTimeline(app) {
     if (!S.track) return;
     const list = drag?.lanes || laneList(), total = app.total(), all = items();
     inner.style.width = Math.max(scroll.clientWidth, total * z() + PAD) + 'px';
-    labels.innerHTML = list.map(labelHtml).join('');
-    lanes.innerHTML = list.map((l) => `<div class="lane" data-lane="${l}" style="background:repeating-linear-gradient(90deg,#ffffff0d 0 1px,transparent 1px ${z() * 4}px)">${l === 'A3' ? sounding().map((c) => `<div class="item audio" data-id="${c.id}" style="left:${c.at * z()}px;width:${Math.max(3, c.len * z() - 1)}px"><span>${esc(app.mediaById(c.src).name)} · ${Math.round(c.volume * 100)}%</span></div>`).join('') : l[0] === 'A' ? '<canvas></canvas>' : all.filter((i) => i.lane === l).map(itemHtml).join('')}</div>`).join('');
-    const a1 = lanes.querySelector('[data-lane=A1] canvas'); wave(a1, S.buffer, app.startSec(), app.dur(), '#3fbf9d');
+    const hs = heights(list);
+    labels.innerHTML = list.map((l, i) => labelHtml(l, hs[i])).join('');
+    lanes.innerHTML = list.map((l, n) => `<div class="lane" data-lane="${l}" style="height:${hs[n]}px;background:repeating-linear-gradient(90deg,#ffffff0d 0 1px,transparent 1px ${z() * 4}px)">${l === 'A3' ? sounding().map((c) => `<div class="item audio" data-id="${c.id}" style="left:${c.at * z()}px;width:${Math.max(3, c.len * z() - 1)}px"><span>${esc(app.mediaById(c.src).name)} · ${Math.round(c.volume * 100)}%</span></div>`).join('') : l[0] === 'A' ? '<canvas></canvas>' : all.filter((i) => i.lane === l).map(itemHtml).join('')}</div>`).join('');
+    const a1 = lanes.querySelector('[data-lane=A1] canvas'); wave(a1, S.buffer, app.startSec(), app.dur(), '#3fbf9d', hs[list.indexOf('A1')]);
     const g = a1.getContext('2d'), sx = a1.width / app.dur(); g.fillStyle = '#ffffffaa'; for (const t of S.track.kicks.t) if (t >= app.startSec() && t < app.startSec() + app.dur()) g.fillRect((t - app.startSec()) * sx, 0, 1, 5);
-    if (S.vocal) wave(lanes.querySelector('[data-lane=A2] canvas'), S.vocal.buffer, app.startSec() - S.vocal.offset, app.dur(), '#c9a24c');
+    if (S.vocal) wave(lanes.querySelector('[data-lane=A2] canvas'), S.vocal.buffer, app.startSec() - S.vocal.offset, app.dur(), '#c9a24c', hs[list.indexOf('A2')]);
     for (const l of lanes.children) l.classList.toggle('off', l.dataset.lane[0] === 'A' ? !!(S.p.mute || {})[AUDIO_KEY[l.dataset.lane]] : !!(S.p.hidden || {})[l.dataset.lane[0] === 'T' ? 'T1' : l.dataset.lane]);
     lanes.classList.toggle('lanes-cut', S.tool === 'c');
+    if (meter.height !== main.clientHeight) meter.height = main.clientHeight;
     drawRuler(); playhead();
   }
   function itemHtml(i) {
@@ -151,13 +168,15 @@ export function createTimeline(app) {
   let clipboard = [];
   const picked = () => items().filter((i) => S.sel.has(i.id) && i.kind !== 'caption');
   function copy() { const sel = picked(), t0 = Math.min(...sel.map((i) => i.at)); if (sel.length) clipboard = sel.map((i) => ({ kind: i.kind, at: i.at - t0, data: JSON.parse(JSON.stringify(i.ref)) })); return sel.length; }
+  /** A copied title is the user's own: it stays when the template changes, and no longer follows the Text block. */
+  function asCopy(kind, data, over) { const c = { ...JSON.parse(JSON.stringify(data)), ...over }; if (kind === 'text') { c.own = true; delete c.ck; delete c.orig; delete c.role; } return c; }
   function place(list, from) {
     const fits = list.filter((i) => from + i.at < app.total() - MIN_LEN);
     if (!fits.length) return app.status('No room there. The section ends first.');
     app.edit((p) => {
       S.sel.clear();
       for (const i of fits) {
-        const at = from + i.at, c = { ...JSON.parse(JSON.stringify(i.data)), id: uid(i.kind === 'clip' ? 'c' : 't'), at, len: Math.min(i.data.len, app.total() - at) };
+        const at = from + i.at, c = asCopy(i.kind, i.data, { id: uid(i.kind === 'clip' ? 'c' : 't'), at, len: Math.min(i.data.len, app.total() - at) });
         if (i.kind === 'clip') p.clips = overwrite(p.clips, c, app.spb()); else p.texts.push(c);
         S.sel.add(c.id);
       }
@@ -183,7 +202,7 @@ export function createTimeline(app) {
     app.status(`Section: bars ${S.p.startBar + 1} to ${S.p.startBar + S.p.bars}.`);
   }
   function addTitle(at = Math.floor(S.playhead)) {
-    app.edit((q) => { const t = { id: uid('t'), at: Math.max(0, Math.min(at, app.total() - 1)), len: 0, text: 'your text', style: 'box', x: 0.5, y: 0.22, size: 64, upper: true, color: '#ffffff' }; t.len = Math.min(8, app.total() - t.at); q.texts.push(t); S.sel.clear(); S.sel.add(t.id); });
+    app.edit((q) => { const t = { id: uid('t'), at: Math.max(0, Math.min(at, app.total() - 1)), len: 0, text: 'your text', own: true, style: 'box', x: 0.5, y: 0.22, size: 64, upper: true, color: '#ffffff' }; t.len = Math.min(8, app.total() - t.at); q.texts.push(t); S.sel.clear(); S.sel.add(t.id); });
   }
   const mute = (k) => app.edit((p) => { p.mute = { ...p.mute, [k]: !(p.mute || {})[k] }; });
   app.addTitle = addTitle;
@@ -214,7 +233,7 @@ export function createTimeline(app) {
   function beginDrag() {
     app.begin(); drag.moved = true; drag.lanes = laneList(); // tracks must not appear or vanish under the pointer mid-drag
     if (drag.alt && drag.mode === 'move') { // alt-drag moves copies and leaves the originals
-      const copies = picked().map((i) => ({ i, c: { ...JSON.parse(JSON.stringify(i.ref)), id: uid(i.kind === 'clip' ? 'c' : 't') } }));
+      const copies = picked().map((i) => ({ i, c: asCopy(i.kind, i.ref, { id: uid(i.kind === 'clip' ? 'c' : 't') }) }));
       for (const { i, c } of copies) (i.kind === 'clip' ? S.p.clips : S.p.texts).push(c);
       const main = copies.find((q) => q.i.id === drag.id);
       if (copies.length) { S.sel.clear(); copies.forEach((q) => S.sel.add(q.c.id)); if (main) drag.id = main.c.id; }
@@ -274,7 +293,7 @@ export function createTimeline(app) {
   };
   /** Double-click: type into a title or a caption line. (Own timing: the items are redrawn between the two clicks.) */
   function open(id) {
-    if (S.p.texts.some((t) => t.id === id)) { app.panels.showTab('right', 'props'); const a = $('#props textarea'); if (a) { a.focus(); a.select(); } }
+    if (S.p.texts.some((t) => t.id === id)) { app.panels.unfold('Title'); app.panels.showTab('right', 'props'); const a = $('#props textarea'); if (a) { a.focus(); a.select(); } }
     else if (S.p.captions.some((l) => l.id === id)) { app.panels.showTab('right', 'captions'); const i = $(`#captions [data-line="${id}"] input`); if (i) { i.scrollIntoView({ block: 'nearest' }); i.focus(); } }
   }
   lanes.addEventListener('pointerup', end); lanes.addEventListener('pointercancel', end);
@@ -302,6 +321,23 @@ export function createTimeline(app) {
   lanes.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/u2c-media')) e.preventDefault(); });
   lanes.addEventListener('drop', (e) => { const id = e.dataTransfer.getData('text/u2c-media'); if (!id) return; e.preventDefault(); e.stopPropagation(); const l = e.target.closest('.lane')?.dataset.lane; addMedia(id, l && l[0] === 'V' ? l : 'V1', Math.max(0, snap(beatAt(e)))); });
   labels.addEventListener('click', (e) => { const { hide, mute: m } = e.target.dataset; if (hide) app.edit((p) => { p.hidden = { ...p.hidden, [hide]: !(p.hidden || {})[hide] }; }); if (m) mute(m); });
+  let sizing = null;
+  labels.addEventListener('pointerdown', (e) => { if (!e.target.classList.contains('rs')) return; const lab = e.target.parentElement; sizing = { l: lab.dataset.lane, y: e.clientY, h: lab.offsetHeight }; labels.setPointerCapture(e.pointerId); e.preventDefault(); });
+  labels.addEventListener('pointermove', (e) => { if (!sizing) return; laneH[sizing.l] = Math.round(Math.max(18, Math.min(220, sizing.h + e.clientY - sizing.y))); render(); });
+  let lastRs = null;
+  const sized = (e) => {
+    if (!sizing) return;
+    const s = sizing; sizing = null;
+    if (Math.abs(e.clientY - s.y) < 2) { if (lastRs && lastRs.l === s.l && e.timeStamp - lastRs.t < 450) { delete laneH[s.l]; render(); } lastRs = { l: s.l, t: e.timeStamp }; }
+    saveLanes();
+  };
+  labels.addEventListener('pointerup', sized); labels.addEventListener('pointercancel', sized);
+  // ---- bar 1
+  ruler.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const b = snap(beatAt(e)), sec = app.startSec() + b * app.spb();
+    openMenu(e.clientX, e.clientY, [['Set bar 1 here', () => app.setT0(sec)], null, ['Section starts here', () => { app.seek(b); mark('in'); }], ['Section ends here', () => { app.seek(b); mark('out'); }]]);
+  });
   let scrub = false;
   ruler.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; scrub = true; ruler.setPointerCapture(e.pointerId); app.seek(snap(beatAt(e))); });
   ruler.addEventListener('pointermove', (e) => { if (scrub) app.seek(snap(beatAt(e))); });
@@ -311,7 +347,6 @@ export function createTimeline(app) {
   // wheel scrolls along time; with Ctrl/Cmd/Alt it zooms around the pointer
   scroll.addEventListener('wheel', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) { e.preventDefault(); setZoom(z() * (e.deltaY < 0 ? 1.15 : 0.87), e.clientX - scroll.getBoundingClientRect().left); return; }
-    const main = scroll.parentElement;
     if (!e.shiftKey && main.scrollHeight <= main.clientHeight + 2 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); scroll.scrollLeft += e.deltaY; }
   }, { passive: false });
 
@@ -388,6 +423,6 @@ export function createTimeline(app) {
     else used = false;
     if (used) e.preventDefault();
   });
-  new ResizeObserver(() => S.track && render()).observe(scroll);
+  const watch = new ResizeObserver(() => S.track && render()); watch.observe(scroll); watch.observe(main);
   return { render, playhead, fit, setZoom, splitAt, remove, addMedia };
 }

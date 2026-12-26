@@ -19,9 +19,9 @@ export function spread(text, s, e) {
   let t = s;
   return parts.map((w, i) => { const d = (e - s) * weight[i] / sum, o = { w, s: t, e: t + d }; t += d; return o; });
 }
-/** Pasted lyrics: one line per bar (or `beats` beats), from `start` seconds. */
-export function fromText(text, start, spb, beats = 4) {
-  return text.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l, i) => line(spread(l, start + i * beats * spb, start + (i + 1) * beats * spb)));
+/** Pasted lyrics: one pasted line per bar (or `beats` beats) from `start` seconds, shown at most `max` words at a time. */
+export function fromText(text, start, spb, beats = 4, max = Infinity) {
+  return text.split(/\n+/).map((l) => l.trim()).filter(Boolean).flatMap((l, i) => groupWords(spread(l, start + i * beats * spb, start + (i + 1) * beats * spb), max, Infinity));
 }
 const stamp = (h, m, s, ms) => (+h || 0) * 3600 + +m * 60 + +s + +`0.${ms || 0}`;
 export function fromSrt(src) {

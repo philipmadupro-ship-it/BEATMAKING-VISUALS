@@ -27,6 +27,7 @@ const status = (t) => { $('#status').textContent = t; };
 app.status = status;
 const spb = () => M.beatSec(S.track);
 app.spb = spb;
+app.key = () => S.p.key || S.track.key;
 app.startSec = () => M.sectionStart(S.p, S.track);
 app.dur = () => M.sectionDur(S.p, S.track);
 app.total = () => M.totalBeats(S.p);
@@ -51,11 +52,16 @@ const persistFiles = () => db.put('files', { media: S.media.map(({ url, ...m }) 
 app.persistFiles = persistFiles;
 app.changed = () => { syncProject(); persist(); timeline.render(); panels.render(); draw(); refreshAudio(); $('#title').value === S.p.title || document.activeElement === $('#title') || ($('#title').value = S.p.title); };
 
+/** Bar 1 is a phase: any downbeat describes the same grid, so keep it inside the first bar. */
+const inBar = (t, bpm) => ((t % (240 / bpm)) + 240 / bpm) % (240 / bpm);
+const nearestBar = (track, sec) => track.bars.reduce((best, t, i) => (Math.abs(t - sec) < Math.abs(track.bars[best] - sec) ? i : best), 0);
+
 // ---- what has to follow the project after any change (and after undo)
 const trash = new Map(); // media removed from the bin, kept until reload so undo can bring it back
 function syncProject() {
   if (!S.base) return;
-  if ((S.p.bpm || S.base.bpm) !== S.track.bpm) { S.track = S.p.bpm ? regrid(S.base, S.p.bpm, S.base.t0) : S.base; app.thumbsDirty = true; }
+  const bpm = S.p.bpm || S.base.bpm, t0 = inBar(S.p.t0 ?? S.base.t0, bpm);
+  if (S.track.bpm !== bpm || Math.abs(S.track.t0 - t0) > 1e-6) { S.track = S.p.bpm == null && S.p.t0 == null ? S.base : regrid(S.base, bpm, t0); app.thumbsDirty = true; }
   const n = S.track.bars.length; S.p.bars = Math.max(1, Math.min(S.p.bars, n)); S.p.startBar = Math.max(0, Math.min(S.p.startBar, n - S.p.bars));
   let back = false;
   for (const c of S.p.clips) if (trash.has(c.src)) { const m = trash.get(c.src); trash.delete(c.src); m.url = URL.createObjectURL(m.blob); S.media.push(m); back = true; }
@@ -70,15 +76,65 @@ app.clampToSection = (p) => {
 
 // ---- templates
 app.ctxFor = (p) => ({ total: M.totalBeats(p), drop: dropBeat(S.track, p.startBar, p.bars), spb: spb(), bpm: S.track.bpm, key: p.key || S.track.key, title: p.title, sources: S.media });
+/** Where a template wants the section: `lead` bars before the drop, unless the user placed it by hand. */
+app.placed = (p, id = p.template) => {
+  if (p.hand) return p;
+  const lead = TEMPLATES.find((t) => t.id === id)?.lead ?? 1;
+  return { ...p, ...defaultSection(S.track, p.bars * S.track.barDur, lead) };
+};
+/** The user's words go back into the new template's titles (by role: hook, sub, chip, cta; a second hook is "hook2"). */
+function words(texts, copy = {}) {
+  const seen = {};
+  for (const t of [...texts].sort((a, b) => a.at - b.at)) {
+    t.def = { style: t.style, size: t.size, x: t.x, y: t.y, upper: t.upper, color: t.color, align: t.align };
+    if (!t.role || t.kind || /\{\w+\}/.test(t.text)) continue;   // live counters keep their own words
+    const list = (seen[t.role] ||= []); let i = list.indexOf(t.text); if (i < 0) i = list.push(t.text) - 1;
+    t.ck = t.role + (i ? i + 1 : ''); t.orig = t.text;
+    if (copy[t.ck] != null) t.text = copy[t.ck];
+  }
+  return texts;
+}
 app.templated = (id, p = S.p, seed = p.seed) => {
-  const out = buildTemplate(id, app.ctxFor(p), seed), tpl = TEMPLATES.find((t) => t.id === id);
-  return { ...p, template: id, seed, clips: out.clips, texts: out.texts, capStyle: { ...p.capStyle, preset: 'highlight', y: 0.68, size: 64, words: 4, ...(out.capStyle || {}), on: p.capStyle.on, upper: p.capStyle.upper, offset: p.capStyle.offset }, look: tpl.look || null };
+  const q = app.placed(p, id), out = buildTemplate(id, app.ctxFor(q), seed), tpl = TEMPLATES.find((t) => t.id === id);
+  const total = M.totalBeats(q), own = p.texts.filter((t) => t.own && t.at < total - 1e-6).map((t) => ({ ...t, len: Math.min(t.len, total - t.at) }));
+  const cs = { ...p.capStyle, preset: 'highlight', y: 0.68, size: 64, words: 4, ...(out.capStyle || {}), on: p.capStyle.on, upper: p.capStyle.upper, offset: p.capStyle.offset };
+  if (p.capStyle.userAccent) cs.accent = p.capStyle.accent; else cs.accent = out.capStyle?.accent;
+  return { ...q, template: id, seed, clips: out.clips, texts: [...words(out.texts, p.copy), ...own], capStyle: cs, look: tpl.look || null };
 };
 app.applyTemplate = (id, seed = S.p.seed) => {
   if (!S.track) return;
   const t = TEMPLATES.find((q) => q.id === id);
   if (!t.look && !S.media.length) status('Drop footage or photos to use this template. The U2C looks work without any.');
   app.begin(); S.p = app.templated(id, S.p, seed); S.sel.clear(); app.commit(); S.edited = false; persist();
+};
+
+// ---- the user's words
+/** Change one title; template titles are remembered by role, and their twins (the loop's last beat) follow. */
+app.setText = (p, t, value) => {
+  t.text = value;
+  if (!t.ck) return;
+  p.copy = { ...p.copy, [t.ck]: value };
+  for (const q of p.texts) if (q.ck === t.ck) q.text = value;
+};
+/** An emptied template title goes back to the template's own words. */
+app.settleText = (p, t) => {
+  if (!t.ck || t.text.trim()) return;
+  delete p.copy[t.ck];
+  for (const q of p.texts) if (q.ck === t.ck) q.text = q.orig;
+};
+app.setCopy = (key, value) => app.edit((p) => {
+  const v = value.trim();
+  p.copy = { ...p.copy, [key]: v };
+  if (!v) delete p.copy[key];
+  for (const q of p.texts) if (q.ck === key) q.text = v || q.orig;
+});
+app.setKey = (value) => {
+  const from = app.key(), v = value.trim();
+  app.edit((p) => {
+    p.key = v; const to = v || S.track.key;
+    for (const t of p.texts) if (t.text && from) { t.text = t.text.split(from).join(to); if (t.orig) t.orig = t.orig.split(from).join(to); }
+    app.thumbsDirty = true;
+  });
 };
 
 // ---- media
@@ -121,13 +177,13 @@ app.setBeat = async (file, restore = false) => {
   else {
     const old = S.p.title;
     app.begin();
-    Object.assign(S.p, defaultSection(S.track), { title: meta.title, key: '', bpm: null });
+    Object.assign(S.p, defaultSection(S.track), { title: meta.title, key: meta.key || '', bpm: null, t0: null, hand: false });
     for (const t of S.p.texts) if (t.text === old) t.text = meta.title;
     app.clampToSection(S.p);
     persistFiles();
     if (!S.edited) { pending = null; app.applyTemplate(S.p.template); } else app.commit();
   }
-  status(`${meta.title} · ${Math.round(S.track.bpm * 10) / 10} BPM · ${S.track.key}`);
+  status(`${meta.title} · ${Math.round(S.track.bpm * 10) / 10} BPM · ${app.key()}`);
 };
 app.demoBeat = async (restore) => {
   S.buffer = await synthDemo(); S.beat = null; S.base = S.track = await analyzeBuffer(S.buffer, { name: 'demo beat', title: 'Night Shift', bpm: null }, {});
@@ -139,11 +195,18 @@ app.setBpm = (bpm) => {
   const from = app.startSec();
   app.edit((p) => {
     p.bpm = Math.abs(bpm - S.base.bpm) < 0.001 ? null : bpm;
-    const next = p.bpm ? regrid(S.base, p.bpm, S.base.t0) : S.base; // same place in the song, new grid
-    p.startBar = next.bars.reduce((best, t, i) => (Math.abs(t - from) < Math.abs(next.bars[best] - from) ? i : best), 0);
+    const t0 = p.t0 ?? S.base.t0, next = p.bpm || p.t0 != null ? regrid(S.base, p.bpm || S.base.bpm, t0) : S.base; // same place in the song, new grid
+    p.startBar = nearestBar(next, from);
   });
   status(`${Math.round(bpm * 10) / 10} BPM. Cuts stay on the grid.`);
 };
+/** Move the grid so `t0` (song seconds) is a downbeat. `keep` is where the section should stay. */
+app.setT0 = (t0, keep = app.startSec()) => {
+  const bpm = S.p.bpm || S.base.bpm, phase = inBar(t0, bpm);
+  app.edit((p) => { p.t0 = phase; p.startBar = nearestBar(regrid(S.base, bpm, phase), keep); });
+  status(`Bar 1 at ${phase.toFixed(3)} s. Cuts follow the grid.`);
+};
+app.nudgeT0 = (sec) => app.setT0(S.track.t0 + sec, app.startSec() + sec);
 app.setVocal = async (file) => {
   const buffer = await decodeFile(file, clock.ctx);
   S.vocal = { buffer, blob: file, name: file.name, offset: 0, volume: 1 }; vocalRev++; persistFiles(); app.changed(); status(`Vocal track: ${file.name}`);
@@ -158,7 +221,7 @@ async function footageAudio(m) {
 }
 app.footageAudio = footageAudio;
 let mixKey = '', mix = null, mixing = null, beatRev = 0, vocalRev = 0;
-const audioKey = () => S.track && JSON.stringify([beatRev, vocalRev, S.p.startBar, S.p.bars, S.track.bpm, S.vocal?.offset, S.vocal?.volume, S.p.mute, S.p.clips.filter((c) => c.volume > 0).map((c) => [c.src, c.at, c.len, c.in, c.volume, c.speed])]);
+const audioKey = () => S.track && JSON.stringify([beatRev, vocalRev, S.p.startBar, S.p.bars, S.track.bpm, S.track.t0, S.vocal?.offset, S.vocal?.volume, S.p.mute, S.p.clips.filter((c) => c.volume > 0).map((c) => [c.src, c.at, c.len, c.in, c.volume, c.speed])]);
 async function buildMix() {
   const sr = 48000, dur = app.dur(), start = app.startSec(), mute = S.p.mute || {}, oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
   const play = (buffer, when, offset, length, volume = 1, rate = 1, loop = false) => {
@@ -227,7 +290,7 @@ function syncVideos(b) {
 }
 
 const looks = createLooks(() => ({ project: S.p, track: S.track, buffer: S.buffer, inT: app.startSec(), outT: app.startSec() + app.dur() }), () => { app.thumbsDirty = true; draw(); panels.render(); });
-const env = (source) => ({ spb: spb(), startSec: app.startSec(), source, look: (id, sec, W, H) => looks.draw(id, sec, W, H) });
+const env = (source, p = S.p) => ({ spb: spb(), startSec: M.sectionStart(p, S.track), source, look: (id, sec, W, H) => looks.draw(id, sec, W, H) });
 
 const view = $('#view'), vg = view.getContext('2d'), work = document.createElement('canvas');
 function layoutMonitor() {
@@ -241,13 +304,23 @@ function draw() {
   if (view.width !== a.W / 2) { view.width = a.W / 2; view.height = a.H / 2; layoutMonitor(); }
   if (work.width !== view.width || work.height !== view.height) { work.width = view.width; work.height = view.height; }
   syncVideos(S.playhead);
+  // hit boxes follow the playhead even while the picture waits, so a click never lands on a clip that is gone
+  S.hits = drawFrame(work.getContext('2d'), S.p, S.playhead, env(element), view.width, view.height);
   // a video that is still seeking has no frame yet: keep the last picture instead of flashing black
   if (!clock.playing && S.p.clips.some((c) => S.playhead >= c.at && S.playhead < c.at + c.len && app.mediaById(c.src)?.kind === 'video' && (element(c).seeking || element(c).readyState < 2))) return;
-  S.hits = drawFrame(work.getContext('2d'), S.p, S.playhead, env(element), view.width, view.height);
   vg.drawImage(work, 0, 0);
   const hit = S.sel.size === 1 && S.hits.find((h) => S.sel.has(h.id));
-  if (hit && !clock.playing) { vg.strokeStyle = '#4b9cf5'; vg.lineWidth = 2; vg.strokeRect(...hit.box); }
+  if (hit && !clock.playing) {
+    vg.strokeStyle = '#4b9cf5'; vg.lineWidth = 2; vg.strokeRect(...hit.box);
+    for (const [x, y] of app.handles(hit)) { vg.fillStyle = '#fff'; vg.fillRect(x - 6, y - 6, 12, 12); vg.strokeRect(x - 6, y - 6, 12, 12); }
+  }
 }
+/** Corner handles of a selected title or clip, in preview pixels, kept inside the picture. Looks have none. */
+app.handles = (hit) => {
+  if (hit.kind === 'caption' || String(S.p.clips.find((c) => c.id === hit.id)?.src).startsWith('look:')) return [];
+  const [x, y, w, h] = hit.box, cx = (v) => Math.max(7, Math.min(view.width - 7, v)), cy = (v) => Math.max(7, Math.min(view.height - 7, v));
+  return [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([px, py]) => [cx(px), cy(py)]);
+};
 app.draw = draw;
 function frameLoop() {
   requestAnimationFrame(frameLoop);
@@ -274,7 +347,8 @@ app.drawThumbs = async (canvases) => {
     if (missing) { g.fillStyle = '#111'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#777'; g.font = '16px sans-serif'; g.textAlign = 'center'; g.fillText('needs footage', cv.width / 2, cv.height / 2); continue; }
     if (p.look) await looks.ready().catch(() => {});
     const full = document.createElement('canvas'); full.width = 270; full.height = 480;
-    drawFrame(full.getContext('2d'), { ...p, captions: [] }, b, env((c) => sources.get(c.id)), 270, 480);
+    const now = S.p; S.p = p; // a look reads the section from the project; drawing is synchronous
+    try { drawFrame(full.getContext('2d'), { ...p, captions: [] }, b, env((c) => sources.get(c.id)), 270, 480); } finally { S.p = now; }
     g.drawImage(full, 0, 0, cv.width, cv.height);
   }
   for (const v of own.values()) { v.removeAttribute('src'); v.load(); }
@@ -350,7 +424,7 @@ async function boot() {
 }
 new ResizeObserver(() => { layoutMonitor(); }).observe($('#stage'));
 // the timeline and the picture do not take focus, so commit whatever field is being typed in before they act
-addEventListener('pointerdown', (e) => { const a = document.activeElement; if (a && a.matches('input, textarea, select') && e.target.closest('#lanes, #ruler, #stage')) a.blur(); }, true);
+addEventListener('pointerdown', (e) => { const a = document.activeElement; if (a && a !== e.target && a.matches('input, textarea, select') && e.target.closest('#lanes, #ruler, #stage')) a.blur(); }, true);
 let depth = 0; const dz = $('#dropzone'), hasFiles = (e) => [...e.dataTransfer.types].includes('Files');
 addEventListener('dragenter', (e) => { if (hasFiles(e)) { depth++; dz.hidden = false; } });
 addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; dz.hidden = true; } });

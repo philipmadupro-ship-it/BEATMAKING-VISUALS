@@ -1,6 +1,7 @@
 // Every U2C Cut template, checked without a browser:  node web-app/tests/cut-templates.mjs
 import assert from 'node:assert/strict';
-import { TEMPLATES, buildTemplate } from '../src/cut/templates.js';
+import { TEMPLATES, buildTemplate, defaultSection, dropBeat } from '../src/cut/templates.js';
+import { clearY } from '../src/cut/render.js';
 
 const video = (id, dur) => ({ id, kind: 'video', dur, hot: [0.5, 3, 6.5, dur - 0.2] });
 const SETS = { 1: [video('a', 12)], 2: [video('a', 12), { id: 'p', kind: 'image', dur: 0, hot: [] }], 4: [video('a', 12), video('b', 2.5), video('c', 40), { id: 'p', kind: 'image', dur: 0, hot: [] }] };
@@ -30,6 +31,16 @@ function check(tpl, ctx, label) {
   // no black hole on the bottom or only picture lane: something is on screen on every quarter beat
   for (let b = 0; b < ctx.total; b += 0.25) assert.ok(out.clips.some((c) => b >= c.at && b < c.at + c.len), `${label}: nothing on screen at ${b}`);
   for (const t of out.texts) assert.ok(onGrid(t.at) && onGrid(t.len) && t.len > 0 && t.at >= 0 && t.at + t.len <= ctx.total + 1e-9, `${label}: title "${t.text}" ${t.at}+${t.len}`);
+  for (const t of out.texts.filter((q) => !q.kind)) {
+    assert.ok(['hook', 'sub', 'chip', 'cta'].includes(t.role), `${label}: title "${t.text}" has no role`);
+    assert.ok(t.size >= (t.role === 'hook' ? 84 : 54) && (t.role !== 'hook' || t.size <= 110), `${label}: "${t.text}" ${t.role} at ${t.size} px`);
+    assert.ok(t.x >= 0.12 && t.x <= 0.88 && t.y >= 0.15 && t.y <= 0.78, `${label}: "${t.text}" outside the safe zone`);
+  }
+  assert.equal(out.capStyle.size, 84, `${label}: caption size`);
+  if (tpl.id === 'fourup') { // the tiles end on the drop (or on the middle bar line when there is no room for a build)
+    const d = ctx.drop >= 4 && ctx.drop <= ctx.total - 4 ? ctx.drop : 4 * Math.floor(ctx.total / 8) || ctx.total / 2;
+    for (const c of out.clips.filter((q) => q.region.startsWith('q'))) assert.equal(c.at + c.len, d, `${label}: tiles end at ${c.at + c.len}, drop ${d}`);
+  }
   runs++;
   return out;
 }
@@ -49,4 +60,22 @@ for (const tpl of TEMPLATES) for (const [n, sources] of Object.entries(SETS)) fo
   }
 }
 for (const tpl of TEMPLATES.filter((t) => t.look)) for (const bars of [2, 8]) check(tpl, { total: bars * 4, drop: 4, spb: 0.4, bpm: 150, key: 'F min', title: 'x', sources: [] }, `${tpl.id} with no footage`);
+for (const t of TEMPLATES) assert.equal(t.lead, ['flip', 'guess', 'versus', 'stems', 'fourup'].includes(t.id) ? 4 : t.id === 'rate' ? 2 : 1, `${t.id}: lead ${t.lead}`);
+
+// the default section starts `lead` bars before the drop
+const labels = ['intro', 'intro', 'drop', 'drop', 'break', 'drop'];
+const track = { bars: Array.from({ length: 24 }, (_, i) => i * 1.7), barDur: 1.7, song: { startIdx: 0, bars: [], phrases: labels.map((label, i) => ({ bar: i * 4 + 1, label })) } };
+for (const [lead, start] of [[1, 7], [2, 6], [4, 4]]) {
+  const s = defaultSection(track, 15, lead);
+  assert.deepEqual(s, { startBar: start, bars: 8 });
+  assert.equal(dropBeat(track, s.startBar, s.bars), lead * 4);
+}
+assert.equal(defaultSection(track, 15).startBar, 7);
+assert.equal(defaultSection(track, 7, 4).startBar, 6, 'a 4-bar section keeps half of it for the drop');
+
+// captions move off titles and stay inside 15-78 %
+const H = 1920, cap = [200, 0.68 * H - 60, 600, 120], title = [300, 0.66 * H, 400, 100];
+assert.equal(clearY(cap, 0.68, [], H), 0.68);
+const y = clearY(cap, 0.68, [title], H);
+assert.ok((y * H + 60 <= title[1] || y * H - 60 >= title[1] + title[3]) && y * H - 60 >= 0.15 * H && y * H + 60 <= 0.78 * H, `caption still on the title: ${y}`);
 console.log(`cut templates OK: ${TEMPLATES.length} templates, ${runs} builds`);

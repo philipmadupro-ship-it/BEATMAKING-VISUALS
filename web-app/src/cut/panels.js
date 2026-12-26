@@ -11,10 +11,25 @@ import { timecode, openMenu } from './timeline.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
-const section = (title, note = '') => h(`<div class="sec"><h3>${title}<small>${note}</small></h3></div>`);
+const folded = new Set((() => { try { return JSON.parse(localStorage.getItem('u2c.cut.folded')) || []; } catch { return []; } })());
+const saveFolded = () => { try { localStorage.setItem('u2c.cut.folded', JSON.stringify([...folded])); } catch {} };
+/** A foldable block with a triangle; `reset` adds a Reset button to its header. */
+function section(title, note = '', reset = null) {
+  const el = h(`<div class="sec${folded.has(title) ? ' folded' : ''}"><h3><button class="fold" aria-expanded="${!folded.has(title)}">${title}</button><small>${note}</small></h3></div>`);
+  const b = el.querySelector('.fold');
+  b.onclick = () => { folded.has(title) ? folded.delete(title) : folded.add(title); saveFolded(); el.classList.toggle('folded', folded.has(title)); b.setAttribute('aria-expanded', !folded.has(title)); };
+  if (reset) { const r = h(`<button class="reset" title="Reset ${title}" aria-label="Reset ${title}">Reset</button>`); r.onclick = reset; el.firstElementChild.append(r); }
+  return el;
+}
+const COLOURS = [['#ffffff', 'White'], ['#ffe14d', 'Yellow'], ['#e8473f', 'Red'], ['#101010', 'Black']];
 
 export function createPanels(app) {
   const S = app.S;
+  /** Properties changed while the playhead is elsewhere would be invisible: go to the selected item first. */
+  function into() {
+    const sel = [...S.p.clips, ...S.p.texts].filter((c) => S.sel.has(c.id));
+    if (sel.length && !sel.some((c) => S.playhead >= c.at - 1e-6 && S.playhead < c.at + c.len - 1e-6)) app.seek(sel[0].at + Math.min(sel[0].len / 2, 0.6));
+  }
 
   // ---- controls
   /** Adobe-style "hot text": drag sideways to change, click to type. */
@@ -23,17 +38,23 @@ export function createPanels(app) {
     const clamp = (v) => Math.max(min, Math.min(max, v));
     let d = null;
     b.addEventListener('pointerdown', (e) => { d = { x: e.clientX, v: value, moved: false }; b.setPointerCapture(e.pointerId); });
-    b.addEventListener('pointermove', (e) => { if (!d) return; const dx = e.clientX - d.x; if (!d.moved && Math.abs(dx) < 3) return; if (!d.moved) app.begin(); d.moved = true; value = clamp(d.v + Math.round(dx / 3) * step * (e.shiftKey ? 10 : 1)); b.textContent = value.toFixed(digits) + unit; if (live) { set(value); app.draw(); } });
+    b.addEventListener('pointermove', (e) => { if (!d) return; const dx = e.clientX - d.x; if (!d.moved && Math.abs(dx) < 3) return; if (!d.moved) { into(); app.begin(); } d.moved = true; value = clamp(d.v + Math.round(dx / 3) * step * (e.shiftKey ? 10 : 1)); b.textContent = value.toFixed(digits) + unit; if (live) { set(value); app.draw(); } });
     const release = () => { if (!d) return false; const moved = d.moved; d = null; if (moved) { if (!live) set(value); app.commit(); } return !moved; };
     b.addEventListener('pointerup', () => { if (release()) type(); });
     b.addEventListener('pointercancel', release);
-    b.addEventListener('keydown', (e) => { const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (e.key === 'Enter') { e.preventDefault(); type(); } else if (k) { e.preventDefault(); e.stopPropagation(); app.begin(); set(clamp(value + k * step)); app.commit(); } });
-    function type() { const i = h(`<input class="field" value="${value.toFixed(digits)}">`); b.replaceWith(i); i.focus(); i.select(); const done = () => { const v = parseFloat(i.value); if (isFinite(v) && v !== value) { app.begin(); set(clamp(v)); app.commit(); } else app.changed(); }; i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { i.value = value; i.blur(); } }); i.addEventListener('blur', done); }
+    b.addEventListener('keydown', (e) => { const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (e.key === 'Enter') { e.preventDefault(); type(); } else if (k) { e.preventDefault(); e.stopPropagation(); into(); app.begin(); set(clamp(value + k * step)); app.commit(); } });
+    function type() { const i = h(`<input class="field" value="${value.toFixed(digits)}">`); b.replaceWith(i); i.focus(); i.select(); const done = () => { const v = parseFloat(i.value); if (isFinite(v) && v !== value) { into(); app.begin(); set(clamp(v)); app.commit(); } else app.changed(); }; i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { i.value = value; i.blur(); } }); i.addEventListener('blur', done); }
     return row;
   }
+  /** Buttons up to four choices, a drop-down beyond. */
   function seg(label, value, options, set) {
+    if (options.length > 4) {
+      const row = h(`<div class="prop"><label>${label}</label><select aria-label="${label}">${options.map(([v, name]) => `<option value="${v}"${v === value ? ' selected' : ''}>${name}</option>`).join('')}</select></div>`);
+      row.lastElementChild.onchange = (e) => { const v = options[e.target.selectedIndex][0]; e.target.blur(); into(); app.begin(); set(v); app.commit(); };
+      return row;
+    }
     const row = h(`<div class="prop"><label>${label}</label><div class="seg" role="group" aria-label="${label}"></div></div>`);
-    for (const [v, name] of options) { const b = h(`<button aria-pressed="${v === value}">${name}</button>`); b.onclick = () => { app.begin(); set(v); app.commit(); }; row.lastElementChild.appendChild(b); }
+    for (const [v, name] of options) { const b = h(`<button aria-pressed="${v === value}">${name}</button>`); b.onclick = () => { into(); app.begin(); set(v); app.commit(); }; row.lastElementChild.appendChild(b); }
     return row;
   }
   const button = (label, fn, cls = '') => { const b = h(`<button class="btn small ${cls}">${label}</button>`); b.onclick = fn; return b; };
@@ -43,7 +64,7 @@ export function createPanels(app) {
   // ---- project bin
   function beatcard() {
     const box = $('#beatcard'), tr = S.track; box.innerHTML = '';
-    box.append(h(`<b title="${esc(S.beat?.name || '')}">${esc(S.beat ? S.beat.name : 'Demo beat (synthesised)')}</b>`), h(`<div class="meta">${esc(tr.key)} · ${timecode(tr.duration).slice(0, 5)} · ${tr.song.phrases.filter((q) => q.label === 'drop').length} drop(s) · bars ${S.p.startBar + 1}–${S.p.startBar + S.p.bars}</div>`));
+    box.append(h(`<b title="${esc(S.beat?.name || '')}">${esc(S.beat ? S.beat.name : 'Demo beat (synthesised)')}</b>`), h(`<div class="meta">${esc(app.key())} · ${timecode(tr.duration).slice(0, 5)} · ${tr.song.phrases.filter((q) => q.label === 'drop').length} drop(s) · bars ${S.p.startBar + 1}–${S.p.startBar + S.p.bars}</div>`));
     const cv = document.createElement('canvas'); cv.width = 320; cv.height = 26; const g = cv.getContext('2d'), P = tr.peaks;
     const paint = (a, b) => { g.clearRect(0, 0, 320, 26); for (let x = 0; x < 320; x++) { const c = Math.floor(x / 320 * P.cols), v = Math.max(P.max[c], -P.min[c]); g.fillStyle = x / 320 >= a && x / 320 < b ? '#4b9cf5' : '#555'; g.fillRect(x, 13 - v * 12, 1, v * 24); } };
     paint(app.startSec() / tr.duration, (app.startSec() + app.dur()) / tr.duration);
@@ -52,16 +73,22 @@ export function createPanels(app) {
     let pick = null;
     cv.onpointerdown = (e) => { pick = { a: barAt(e), b: barAt(e), x: e.offsetX }; cv.setPointerCapture(e.pointerId); };
     cv.onpointermove = (e) => { if (!pick || Math.abs(e.offsetX - pick.x) < 4) return; pick.drag = true; pick.b = barAt(e); paint(tr.bars[Math.min(pick.a, pick.b)] / tr.duration, (tr.bars[Math.max(pick.a, pick.b)] + tr.barDur) / tr.duration); };
-    cv.onpointerup = () => { if (!pick) return; const p = pick; pick = null; if (p.drag) setSection(Math.min(p.a, p.b), Math.abs(p.b - p.a) + 1); else setSection(p.a, S.p.bars); };
+    cv.onpointerup = () => { if (!pick) return; const p = pick; pick = null; if (p.drag) setSection(Math.min(p.a, p.b), Math.abs(p.b - p.a) + 1, false, true); else setSection(p.a, S.p.bars, false, true); };
     const bpm = hot('BPM', tr.bpm, { min: 40, max: 250, step: 0.5, digits: 1, live: false, set: (v) => app.setBpm(v) });
-    box.append(cv, row(bpm, button('÷2', () => app.setBpm(tr.bpm / 2)), button('×2', () => app.setBpm(tr.bpm * 2)), filePick('Replace beat', 'audio/*', (f) => app.setBeat(f))));
+    const key = h(`<label class="keyf">Key <input class="field" aria-label="Key" spellcheck="false" value="${esc(app.key())}"></label>`);
+    key.lastElementChild.onchange = (e) => { e.target.blur(); app.setKey(e.target.value); };
+    key.lastElementChild.onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
+    const nudge = (label, title, sec) => { const b = button(label, () => app.nudgeT0(sec)); b.title = title; b.setAttribute('aria-label', title); return b; };
+    box.append(cv, row(bpm, button('÷2', () => app.setBpm(tr.bpm / 2)), button('×2', () => app.setBpm(tr.bpm * 2)), key),
+      row(h('<span class="mut">Bar 1</span>'), nudge('◂ beat', 'Bar 1 one beat earlier', -tr.spb), nudge('beat ▸', 'Bar 1 one beat later', tr.spb), nudge('−10 ms', 'Bar 1 10 ms earlier', -0.01), nudge('+10 ms', 'Bar 1 10 ms later', 0.01)),
+      row(filePick('Replace beat', 'audio/*', (f) => app.setBeat(f))));
   }
   /** `keep` leaves every cut at the same place in the song (in / out points); otherwise the edit travels with the section. */
-  function setSection(startBar, bars, keep = false) {
+  function setSection(startBar, bars, keep = false, hand = startBar !== S.p.startBar || keep) {
     const n = S.track.bars.length; bars = Math.max(1, Math.min(bars, n)); startBar = Math.max(0, Math.min(startBar, n - bars));
     const shift = keep ? (startBar - S.p.startBar) * 4 : 0;
-    app.begin(); S.p.startBar = startBar; S.p.bars = bars;
-    if (!S.edited) S.p = app.templated(S.p.template);
+    app.begin(); S.p.startBar = startBar; S.p.bars = bars; if (hand != null) S.p.hand = hand;
+    if (!S.edited) { S.p = app.templated(S.p.template); startBar = S.p.startBar; }
     else {
       if (shift) for (const list of [S.p.clips, S.p.texts]) for (const c of list) {
         const at = c.at - shift;
@@ -98,7 +125,7 @@ export function createPanels(app) {
   let thumbKey = '', thumbT = 0;
   function templates() {
     for (const [id, b] of cards) b.setAttribute('aria-pressed', id === S.p.template);
-    const k = [S.media.map((m) => m.id), S.p.startBar, S.p.bars, S.p.seed, S.p.title, S.track.bpm, S.p.aspect].join('|');
+    const k = [S.media.map((m) => m.id), S.p.startBar, S.p.bars, S.p.hand, S.p.seed, S.p.title, app.key(), S.track.bpm, S.track.t0, S.p.aspect, JSON.stringify([S.p.copy, S.p.texts.filter((t) => t.own)])].join('|');
     if ($('[data-pane=templates]').hidden || (k === thumbKey && !app.thumbsDirty)) return;
     thumbKey = k; clearTimeout(thumbT);
     thumbT = setTimeout(() => app.drawThumbs([...cards].map(([id, b]) => [id, b.firstElementChild])), 250);
@@ -125,7 +152,7 @@ export function createPanels(app) {
   function clipProps(box, clips) {
     const c = clips[0], m = app.mediaById(c.src), all = (fn) => (v) => S.p.clips.filter((q) => S.sel.has(q.id)).forEach((q) => fn(q, v));
     const name = m ? m.name : 'U2C ' + String(c.src).slice(5).toUpperCase();
-    const motion = section('Motion', clips.length > 1 ? `${clips.length} clips` : esc(name));
+    const motion = section('Motion', clips.length > 1 ? `${clips.length} clips` : esc(name), m ? () => { into(); app.edit(() => all((q) => Object.assign(q, { scale: 1, x: 0, y: 0, fit: 'cover', region: 'full', punch: false, mono: false, dim: 0 }))()); } : null);
     if (m) motion.append(
       hot('Scale', c.scale * 100, { min: 20, max: 500, unit: ' %', set: all((q, v) => (q.scale = v / 100)) }),
       hot('Position X', c.x * 100, { min: -100, max: 100, set: all((q, v) => (q.x = v / 100)) }),
@@ -134,12 +161,11 @@ export function createPanels(app) {
       seg('Layout', c.region, [['full', 'Full'], ['top', 'Top'], ['bottom', 'Bottom'], ['upper', 'Upper'], ['card', 'Card'], ['backdrop', 'Blur']], all((q, v) => (q.region = v))),
       seg('Beat punch', c.punch, [[false, 'Off'], [true, 'On']], all((q, v) => (q.punch = v))),
       seg('Black & white', c.mono, [[false, 'Off'], [true, 'On']], all((q, v) => (q.mono = v))),
-      hot('Darken', (c.dim || 0) * 100, { min: 0, max: 100, unit: ' %', set: all((q, v) => (q.dim = v / 100)) }),
-      row(button('Reset', () => app.edit(() => all((q) => Object.assign(q, { scale: 1, x: 0, y: 0, fit: 'cover' }))()))));
+      hot('Darken', (c.dim || 0) * 100, { min: 0, max: 100, unit: ' %', set: all((q, v) => (q.dim = v / 100)) }));
     if (!m) motion.append(h('<p class="hint">A studio look, drawn full frame from the audio. Split, trim or move it like any clip.</p>'));
     box.append(motion);
     if (m && m.kind === 'video') {
-      const time = section('Footage', `${timecode(m.dur).slice(0, 5)} long`);
+      const time = section('Footage', `${timecode(m.dur).slice(0, 5)} long`, () => { into(); app.edit(() => all((q) => Object.assign(q, { speed: 1, volume: 0 }))()); });
       time.append(hot('Starts at', c.in, { min: 0, max: Math.max(c.in, m.dur - c.len * app.spb() * c.speed), step: 0.1, digits: 2, unit: ' s', set: (v) => (c.in = v) }),
         hot('Speed', c.speed * 100, { min: 25, max: 400, step: 5, unit: ' %', set: all((q, v) => (q.speed = v / 100)) }),
         hot('Sound', c.volume * 100, { min: 0, max: 200, step: 5, unit: ' %', set: all((q, v) => (q.volume = v / 100)) }),
@@ -150,38 +176,55 @@ export function createPanels(app) {
   }
   function textProps(box, t) {
     if (t.kind) { // the progress bar and the beat dots: they follow the grid, only their place and size are yours
-      const sec = section(t.kind === 'bar' ? 'Progress bar' : 'Beat dots', 'follows the beat');
+      const sec = section(t.kind === 'bar' ? 'Progress bar' : 'Beat dots', 'follows the beat', t.def ? () => { into(); app.edit(() => Object.assign(t, { size: t.def.size, y: t.def.y })); } : null);
       sec.append(hot('Size', t.size, { min: 8, max: 120, set: (v) => (t.size = v) }), hot('Position Y', t.y * 100, { min: 0, max: 100, set: (v) => (t.y = v / 100) }));
       box.append(sec, row(button('Delete', () => app.timeline.remove(false))));
       return;
     }
-    const sec = section('Title', 'on screen text');
+    const sec = section('Title', 'on screen text', () => { into(); app.edit(() => Object.assign(t, { style: 'box', size: 64, x: 0.5, y: 0.22, upper: true, color: '#ffffff', ...t.def, align: t.def?.align || 'center' })); });
     const area = h(`<textarea class="field" rows="2" aria-label="Title text">${esc(t.text)}</textarea>`);
-    area.addEventListener('focus', () => app.begin());
-    area.addEventListener('input', () => { t.text = area.value; app.draw(); app.timeline.render(); });
-    area.addEventListener('blur', () => app.commit());
+    area.addEventListener('focus', () => { into(); app.begin(); });
+    area.addEventListener('input', () => { app.setText(S.p, t, area.value); app.draw(); app.timeline.render(); });
+    area.addEventListener('blur', () => { app.settleText(S.p, t); app.commit(); });
     sec.append(area,
-      seg('Style', t.style, [['box', 'Box'], ['pill', 'Pill'], ['outline', 'Outline'], ['clean', 'Clean']], (v) => (t.style = v)),
+      seg('Style', t.style, [['box', 'Box'], ['pill', 'Pill'], ['outline', 'Outline'], ['clean', 'Clean'], ['native', 'Native'], ['editorial', 'Editorial'], ['hand', 'Hand']], (v) => (t.style = v)),
+      seg('Align', t.align || 'center', [['left', 'Left'], ['center', 'Centre']], (v) => (t.align = v)),
       hot('Size', t.size, { min: 16, max: 260, set: (v) => (t.size = v) }),
       hot('Position X', t.x * 100, { min: 0, max: 100, set: (v) => (t.x = v / 100) }),
       hot('Position Y', t.y * 100, { min: 0, max: 100, set: (v) => (t.y = v / 100) }),
       seg('Capitals', t.upper, [[true, 'On'], [false, 'Off']], (v) => (t.upper = v)),
-      seg('Colour', t.color, [['#ffffff', 'White'], ['#ffe14d', 'Yellow'], ['#e8473f', 'Red'], ['#101010', 'Black']], (v) => (t.color = v)));
+      seg('Colour', t.color, COLOURS, (v) => (t.color = v)));
     if (/\{(bar|bars|left|beat)\}/.test(t.text)) sec.append(h('<p class="hint">{bar}, {bars}, {left} and {beat} count along with the beat.</p>'));
     box.append(sec, row(button('Delete', () => app.timeline.remove(false))));
   }
   function sequenceProps(box) {
     const p = S.p;
-    const s = section('Sequence', `${ASPECTS[p.aspect].W}×${ASPECTS[p.aspect].H} · 30 fps`);
+    const s = section('Sequence', `${ASPECTS[p.aspect].W}×${ASPECTS[p.aspect].H} · 30 fps`, () => { app.begin(); S.p.aspect = '916'; jump(); });
     s.append(seg('Format', p.aspect, [['916', '9:16'], ['45', '4:5'], ['169', '16:9']], (v) => (S.p.aspect = v)));
-    const len = seg('Length', p.bars, [2, 4, 8, 16, 32].filter((n) => n <= S.track.bars.length).map((n) => [n, `${n} bars`]), () => {});
-    len.querySelectorAll('button').forEach((b) => (b.onclick = () => setSection(p.startBar, parseInt(b.textContent, 10))));
+    const lengths = [2, 4, 8, 16, 32].filter((n) => n <= S.track.bars.length).map((n) => [n, `${n} bars`]);
+    const len = seg('Length', p.bars, lengths, () => {});
+    const pick = len.querySelector('select');
+    if (pick) pick.onchange = () => { const n = lengths[pick.selectedIndex][0]; pick.blur(); setSection(S.p.startBar, n, false, null); };
+    else len.querySelectorAll('button').forEach((b) => (b.onclick = () => setSection(S.p.startBar, parseInt(b.textContent, 10), false, null)));
     s.append(len,
-      hot('First bar', p.startBar + 1, { min: 1, max: S.track.bars.length - p.bars + 1, live: false, set: (v) => setSection(Math.round(v) - 1, S.p.bars) }),
-      row(button('Jump to the drop', () => { const d = defaultSection(S.track, app.dur()); setSection(d.startBar, p.bars); }), button('Add title', () => app.addTitle())));
-    const c = section('Colour', 'whole sequence');
+      hot('First bar', p.startBar + 1, { min: 1, max: S.track.bars.length - p.bars + 1, live: false, set: (v) => setSection(Math.round(v) - 1, S.p.bars, false, true) }),
+      row(button('Jump to the drop', jump), button('Add title', () => app.addTitle())));
+    const words = section('Text', 'kept across templates', () => app.edit((q) => { q.copy = {}; for (const t of q.texts) if (t.ck) t.text = t.orig; }));
+    const info = p.texts.some((t) => t.ck === 'sub') || !p.texts.some((t) => t.ck === 'chip') ? 'sub' : 'chip';
+    for (const [k, label] of [['hook', 'Hook'], [info, 'Info'], ['cta', 'Call to action']]) {
+      const t = p.texts.find((q) => q.ck === k), r = h(`<div class="prop"><label>${label}</label><input class="field" aria-label="${label}" value="${esc(t ? t.text : p.copy?.[k] || '')}" placeholder="Not in this template"></div>`);
+      r.lastElementChild.onchange = (e) => { e.target.blur(); app.setCopy(k, e.target.value); };
+      r.lastElementChild.onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
+      words.append(r);
+    }
+    const c = section('Colour', 'whole sequence', () => app.edit((q) => { q.grade = { bright: 1, contrast: 1, sat: 1 }; }));
     for (const [k, label] of [['bright', 'Exposure'], ['contrast', 'Contrast'], ['sat', 'Saturation']]) c.append(hot(label, p.grade[k] * 100, { min: 0, max: 200, unit: ' %', set: (v) => (S.p.grade[k] = v / 100) }));
-    box.append(s, c, h('<p class="hint">Select a clip or a title to edit it. Drag it in the picture to move it, scroll to zoom.</p>'));
+    box.append(s, words, c, h('<p class="hint">Select a clip or a title to edit it. Drag it in the picture to move it, drag a corner to resize, double-click a title to type.</p>'));
+  }
+  /** Back to the automatic place: the template's lead before the drop. */
+  function jump() {
+    const d = app.placed({ ...S.p, hand: false });
+    setSection(d.startBar, d.bars, false, false);
   }
 
   // ---- captions
@@ -235,19 +278,20 @@ export function createPanels(app) {
     const area = h(`<textarea class="field" rows="4" placeholder="Paste lyrics here" aria-label="Lyrics">${esc(pasted)}</textarea>`);
     area.oninput = () => (pasted = area.value);
     own.append(area, row(
-      button('Place on bars', () => { if (pasted.trim()) { document.activeElement.blur(); setCaptions(fromText(pasted, app.startSec() + Math.floor(S.playhead / 4) * 4 * app.spb(), app.spb())); } }),
+      button('Place on bars', () => { if (pasted.trim()) { document.activeElement.blur(); setCaptions(fromText(pasted, app.startSec() + Math.floor(S.playhead / 4) * 4 * app.spb(), app.spb(), 4, S.p.capStyle.words)); } }),
       button(tap ? `Tap line ${tap.i + 1} of ${tap.lines.length}` : 'Tap to time', () => tapLine(), tap ? 'primary' : ''),
       filePick('Import .srt / .lrc', '.srt,.lrc,.vtt', importLyrics)));
     if (tap) own.append(h('<p class="hint">Press the button (or Enter) when each line starts. Esc cancels.</p>'), h(`<p class="hint">Next: ${esc(tap.lines[tap.i])}</p>`));
 
-    const style = section('Caption style');
+    const style = section('Caption style', '', () => app.edit((q) => { q.capStyle = { preset: 'highlight', y: 0.68, size: 64, upper: true, offset: 0, words: 4, on: true }; q.captions = groupWords(q.captions.flatMap((l) => l.words), 4); }));
     style.append(seg('Show', cs.on, [[true, 'On'], [false, 'Off']], (v) => (S.p.capStyle.on = v)),
       seg('Style', cs.preset, [['highlight', 'Highlight'], ['karaoke', 'Karaoke'], ['single', 'One word'], ['plain', 'Subtitle']], (v) => (S.p.capStyle.preset = v)),
       hot('Size', cs.size, { min: 20, max: 180, set: (v) => (S.p.capStyle.size = v) }),
       hot('Position Y', cs.y * 100, { min: 10, max: 90, set: (v) => (S.p.capStyle.y = v / 100) }),
       hot('Words a line', cs.words, { min: 1, max: 8, set: (v) => { S.p.capStyle.words = Math.round(v); S.p.captions = groupWords(S.p.captions.flatMap((l) => l.words), Math.round(v)); } }),
       hot('Sync offset', cs.offset, { min: -5, max: 5, step: 0.02, digits: 2, unit: ' s', set: (v) => (S.p.capStyle.offset = v) }),
-      seg('Capitals', cs.upper, [[true, 'On'], [false, 'Off']], (v) => (S.p.capStyle.upper = v)));
+      seg('Capitals', cs.upper, [[true, 'On'], [false, 'Off']], (v) => (S.p.capStyle.upper = v)),
+      seg('Accent', cs.accent || '', [['', 'Style default'], ['#ffe14d', 'Yellow'], ['#e8473f', 'Red'], ['#4b9cf5', 'Blue'], ['#3fbf6a', 'Green'], ['#ffffff', 'White']], (v) => { S.p.capStyle.accent = v || undefined; S.p.capStyle.userAccent = !!v; }));
 
     const list = section('Lines', String(p.captions.length));
     for (const l of p.captions) {
@@ -292,11 +336,30 @@ export function createPanels(app) {
   const view = $('#view');
   const at = (e) => { const r = view.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
   let md = null;
+  const hitAt = (px, py) => [...S.hits].reverse().find((q) => px >= q.box[0] && px <= q.box[0] + q.box[2] && py >= q.box[1] && py <= q.box[1] + q.box[3]);
+  const objOf = (hit) => (hit.kind === 'clip' ? S.p.clips.find((c) => c.id === hit.id) : hit.kind === 'text' ? S.p.texts.find((t) => t.id === hit.id) : S.p.capStyle);
+  const isLook = (id) => String(S.p.clips.find((c) => c.id === id)?.src).startsWith('look:');
+  /** The corner handle of the selected item under the pointer, if any. */
+  function handleAt(px, py) {
+    const hit = S.sel.size === 1 && !app.clock.playing && S.hits.find((q) => S.sel.has(q.id));
+    if (!hit) return null;
+    const r = 12 * view.width / view.getBoundingClientRect().width, c = app.handles(hit).findIndex(([x, y]) => Math.abs(x - px) <= r && Math.abs(y - py) <= r);
+    return c < 0 ? null : { hit, corner: c };
+  }
   view.addEventListener('pointerdown', (e) => {
-    const [x, y] = at(e), px = x * view.width, py = y * view.height, hit = [...S.hits].reverse().find((q) => px >= q.box[0] && px <= q.box[0] + q.box[2] && py >= q.box[1] && py <= q.box[1] + q.box[3]);
+    if (e.button !== 0) return;
+    const [x, y] = at(e), px = x * view.width, py = y * view.height, grip = handleAt(px, py);
+    if (grip) {
+      const { hit } = grip, obj = objOf(hit), [bx, by, bw, bh] = hit.box;
+      const cx = bx + bw / 2 + (hit.kind === 'clip' ? obj.x * bw : 0), cy = by + bh / 2 + (hit.kind === 'clip' ? obj.y * bh : 0);
+      app.begin();
+      md = { kind: 'size', obj, text: hit.kind === 'text', cx, cy, d: Math.max(20, Math.hypot(px - cx, py - cy)), from: hit.kind === 'clip' ? obj.scale : obj.size };
+      view.setPointerCapture(e.pointerId); return;
+    }
+    const hit = hitAt(px, py);
     S.sel.clear(); if (!hit) return app.changed();
     app.begin();
-    const obj = hit.kind === 'clip' ? S.p.clips.find((c) => c.id === hit.id) : hit.kind === 'text' ? S.p.texts.find((t) => t.id === hit.id) : S.p.capStyle;
+    const obj = objOf(hit);
     if (hit.kind !== 'caption') { S.sel.add(hit.id); showTab('right', 'props'); } else showTab('right', 'captions');
     if (hit.kind === 'clip' && String(obj.src).startsWith('look:')) { app.commit(); return; } // a look is drawn full frame
     md = { kind: hit.kind, obj, x, y, ox: obj.x, oy: obj.y, box: hit.box };
@@ -304,17 +367,50 @@ export function createPanels(app) {
   });
   view.addEventListener('pointermove', (e) => {
     const [x, y] = at(e);
-    if (!md) { view.style.cursor = S.hits.some((q) => x * view.width >= q.box[0] && x * view.width <= q.box[0] + q.box[2] && y * view.height >= q.box[1] && y * view.height <= q.box[1] + q.box[3] && !String(S.p.clips.find((c) => c.id === q.id)?.src).startsWith('look:')) ? 'move' : 'default'; return; }
+    if (!md) { const g = handleAt(x * view.width, y * view.height), q = hitAt(x * view.width, y * view.height); view.style.cursor = g ? (g.corner === 1 || g.corner === 2 ? 'nesw-resize' : 'nwse-resize') : q && !isLook(q.id) ? 'move' : 'default'; return; }
+    if (md.kind === 'size') {
+      const k = Math.hypot(x * view.width - md.cx, y * view.height - md.cy) / md.d;
+      if (md.text) md.obj.size = Math.round(Math.max(md.obj.kind ? 8 : 16, Math.min(md.obj.kind ? 120 : 260, md.from * k)));
+      else md.obj.scale = Math.max(0.2, Math.min(5, md.from * k));
+      return app.draw();
+    }
     const dx = x - md.x, dy = y - md.y;
     if (md.kind === 'clip') { md.obj.x = md.ox + dx * view.width / md.box[2]; md.obj.y = md.oy + dy * view.height / md.box[3]; if (Math.abs(md.obj.x) < 0.02) md.obj.x = 0; if (Math.abs(md.obj.y) < 0.02) md.obj.y = 0; }
-    else if (md.kind === 'text') { md.obj.x = Math.abs(md.ox + dx - 0.5) < 0.015 ? 0.5 : md.ox + dx; md.obj.y = md.oy + dy; }
+    else if (md.kind === 'text') { md.obj.x = md.obj.align !== 'left' && Math.abs(md.ox + dx - 0.5) < 0.015 ? 0.5 : md.ox + dx; md.obj.y = md.oy + dy; }
     else md.obj.y = Math.max(0.1, Math.min(0.9, md.oy + dy));
     app.draw();
   });
   const up = () => { if (md) { md = null; app.commit(); } };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+  /** Double-click a title in the picture: type over it. Enter keeps, Escape puts it back. */
+  view.addEventListener('dblclick', (e) => {
+    const [x, y] = at(e), hit = hitAt(x * view.width, y * view.height), t = hit?.kind === 'text' && objOf(hit);
+    if (!t || t.kind) return;
+    if (app.clock.playing) app.toggle();
+    const k = view.getBoundingClientRect().width / view.width, [bx, by, bw, bh] = hit.box, W = view.width * k;
+    const w = Math.max(bw * k + 16, W * 0.6), left = Math.max(0, Math.min(W - w, (bx + bw / 2) * k - w / 2));
+    const a = h(`<textarea class="inline" aria-label="Edit title on the picture" rows="1">${esc(t.text)}</textarea>`);
+    Object.assign(a.style, { left: left + 'px', top: by * k - 4 + 'px', width: w + 'px', height: Math.max(34, bh * k + 8) + 'px', fontSize: Math.max(12, Math.min(34, t.size * k * Math.min(view.width, view.height) / 1080)) + 'px', textAlign: t.align === 'left' ? 'left' : 'center' });
+    const before = JSON.stringify(S.p);
+    app.begin(); $('#frame').append(a); a.focus(); a.select();
+    let done = false;
+    const close = (cancel) => {
+      if (done) return; done = true; a.remove();
+      if (cancel) { S.p = JSON.parse(before); app.commit(); } else { const q = S.p.texts.find((v) => v.id === t.id); if (q) app.settleText(S.p, q); app.commit(); }
+    };
+    a.oninput = () => { const q = S.p.texts.find((v) => v.id === t.id); if (q) { app.setText(S.p, q, a.value); app.draw(); app.timeline.render(); } };
+    a.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); close(false); } else if (ev.key === 'Escape') { ev.preventDefault(); close(true); } };
+    a.onblur = () => close(false);
+  });
   let wheelT = 0;
-  view.addEventListener('wheel', (e) => { const c = S.p.clips.find((q) => S.sel.has(q.id)); if (!c || String(c.src).startsWith('look:')) return; e.preventDefault(); app.begin(); c.scale = Math.max(0.2, Math.min(5, c.scale * (e.deltaY < 0 ? 1.04 : 0.96))); app.draw(); clearTimeout(wheelT); wheelT = setTimeout(app.commit, 300); }, { passive: false });
+  view.addEventListener('wheel', (e) => {
+    const c = S.p.clips.find((q) => S.sel.has(q.id)), t = !c && S.p.texts.find((q) => S.sel.has(q.id));
+    if (!t && (!c || String(c.src).startsWith('look:'))) return;
+    e.preventDefault(); into(); app.begin();
+    const k = e.deltaY < 0 ? 1.04 : 0.96;
+    if (c) c.scale = Math.max(0.2, Math.min(5, c.scale * k)); else t.size = Math.max(t.kind ? 8 : 16, Math.min(t.kind ? 120 : 260, Math.round(t.size * k)));
+    app.draw(); clearTimeout(wheelT); wheelT = setTimeout(app.commit, 300);
+  }, { passive: false });
   $('#safeBtn').onclick = (e) => { const on = $('#safe').hidden; $('#safe').hidden = !on; e.currentTarget.setAttribute('aria-pressed', on); };
 
   // ---- tabs and resizable edges
@@ -337,5 +433,6 @@ export function createPanels(app) {
   function render() { if (!S.track) return; beatcard(); bin(); templates(); props(); captions(); $('#snapStep').value = String(S.p.snap); }
   let lastLine = null;
   function tick() { const t = app.startSec() + S.playhead * app.spb() - S.p.capStyle.offset, l = S.p.captions.find((q) => t >= q.s && t < q.e)?.id || null; if (l !== lastLine) { lastLine = l; document.querySelectorAll('.capline').forEach((r) => r.classList.toggle('on', r.dataset.line === l)); } }
-  return { render, tick, showTab, importLyrics };
+  const unfold = (title) => { folded.delete(title); saveFolded(); render(); };
+  return { render, tick, showTab, importLyrics, unfold };
 }
