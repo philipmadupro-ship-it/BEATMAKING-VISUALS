@@ -1045,3 +1045,6 @@ body.simple #pane-inspect{padding-top:14px}
 @media (min-width:901px){body:not(.simple) #studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]){grid-template-rows:minmax(0,1fr) clamp(300px,36vh,420px)}}
 @media (max-width:900px){.ps-h .ps-tw.ph{display:block}}
 input[type=checkbox],input[type=radio]{accent-color:var(--fg)}
+.coach.slim li.ok{display:none}.coach.slim{width:auto;min-width:0;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 12px}.coach.slim ol{margin:0}.coach.slim .btn{width:auto;margin:0}
+@media (max-width:900px){.layers .layer-list{display:none}}
+@media (max-width:900px){#dock .cuebar{flex-wrap:wrap}}

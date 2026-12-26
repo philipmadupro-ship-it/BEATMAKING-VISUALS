@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelect
 const KEY = 'u2c.mode.v1';
 const HELP = {
   'pane-inspect': 'Edit the selected thing. Click a window on the preview or a clip on the timeline; nothing selected = the main settings by task.',
-  'pane-look': 'Pick a look preset (all built on the player), the colour stage, and the order the camera visits the windows.',
+  'pane-look': 'Pick a look, the colour stage, and the order the camera visits the windows.',
   'pane-export': 'Make the MP4: length, format, then Export. Review first shows the key frames and checks the loop.',
   'pane-text': 'Every word in the video, by its tag.', 'pane-meta': 'The metadata card and a search over every word on screen.', 'pane-beat': 'Tempo, key and sections of the beat.',
   'pane-presets': 'One click applies a look. Save your own: everything you moved or changed becomes a preset you can reuse on every video.',
