@@ -640,6 +640,11 @@ mod tests {
     fn worker_streams_meters_over_the_websocket() {
         let _g = AUDIO.lock().unwrap_or_else(|e| e.into_inner());
         let s = servers();
+        // The tests share one server. Stop the transport first, so the start below resets the meters and the audio of an earlier test
+        // cannot leak into the first frame.
+        s.shared.begin_block(Some(0.0), false, 1000);
+        for _ in 0..1000 { s.shared.push(0.0, 0.0); }
+        std::thread::sleep(Duration::from_millis(200));
         let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{}", s.ws_port)).unwrap();
         if let tungstenite::stream::MaybeTlsStream::Plain(st) = ws.get_ref() { st.set_read_timeout(Some(Duration::from_secs(10))).ok(); }
         let sr = s.shared.sr.load(Relaxed) as f32;
