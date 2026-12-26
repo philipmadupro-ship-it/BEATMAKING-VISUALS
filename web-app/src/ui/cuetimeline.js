@@ -205,7 +205,7 @@ export function createCueTimeline(app, cv) {
     if (r.gsize >= 2 && (r.gfirst || r.summary)) { g.strokeStyle = C.muted; g.lineWidth = 1.5; g.beginPath(); if (r.summary) { g.moveTo(7, mid - 4); g.lineTo(11, mid); g.lineTo(7, mid + 4); } else { g.moveTo(5, mid - 2); g.lineTo(9, mid + 2); g.lineTo(13, mid - 2); } g.stroke(); g.lineWidth = 1; }
     else if (r.gsize >= 2) { g.fillStyle = C.line2; g.fillRect(9, y, 1, h); }
     const btns = headBtns(r), labW = hx - 18 - btns.length * BTN - 6, fs = h < 20 ? 10 : 11;
-    g.fillStyle = t && (t.mute || (cues.ev().soloing && !t.solo)) ? C.muted : C.fg; g.font = `500 ${fs}px "JetBrains Mono", monospace`; g.textBaseline = 'middle'; g.fillText(r.label.toUpperCase(), 18, mid, labW);
+    g.fillStyle = t && (t.mute || (cues.ev().soloing && !t.solo)) ? C.muted : C.fg; g.font = `500 ${fs + 1}px "Instrument Sans", sans-serif`; g.textBaseline = 'middle'; g.fillText(r.label, 18, mid, labW);
     if (h >= 40 && r.kind === 'number') { const p = reg().byPath[r.path] || {}, v = cues.ev().trackValue && t && t.keys.length ? cues.ev().trackValue(t, st.playhead, cues.sheet.base[r.path] ?? p.default) : (cues.sheet.base[r.path] ?? p.default); g.fillStyle = C.muted; g.font = '400 10px "JetBrains Mono", monospace'; if (Number.isFinite(+v)) g.fillText(`${(+v).toFixed(2)}${p.unit && p.unit.length <= 3 ? p.unit : ''}`, 18, y + 33, labW); }
     btns.forEach((b, j) => { const cx = hx - 10 - j * BTN, on = b === 'M' ? t && t.mute : b === 'L' ? t && t.lock : b === 'S' ? t && t.solo : b === 'T' ? t && t.target : false;
       g.fillStyle = on ? C.acc : C.muted; g.font = '500 10px "JetBrains Mono", monospace'; g.textAlign = 'center';
@@ -252,11 +252,11 @@ export function createCueTimeline(app, cv) {
     // headers
     g.fillStyle = C.panel; g.fillRect(0, TOP, hx, LB - TOP); g.fillStyle = C.line2; g.fillRect(hx - 1, 0, 1, LB);
     g.font = '500 11px "JetBrains Mono", monospace'; g.textBaseline = 'middle';
-    if (st.collapsed) { g.fillStyle = C.fg; g.fillText('CUES', 10, TOP + 14); g.fillStyle = C.muted; g.font = '400 10px "JetBrains Mono", monospace'; g.fillText(`${allKeys().length} keys`, 10, TOP + 32); }
+    if (st.collapsed) { g.fillStyle = C.fg; g.fillText('Cues', 10, TOP + 14); g.fillStyle = C.muted; g.font = '400 10px "JetBrains Mono", monospace'; g.fillText(`${allKeys().length} keys`, 10, TOP + 32); }
     else { g.save(); g.beginPath(); g.rect(0, TOP, hx, LB - TOP); g.clip(); rows.forEach((r, i) => { const y = rowY(i); if (y + r.h < TOP || y > LB) return; drawHead(r, i, y, r.h); }); g.restore(); }
-    g.fillStyle = C.panel; g.fillRect(0, 0, hx, TOP); g.fillStyle = C.muted; g.font = '500 10px "JetBrains Mono", monospace';
-    g.fillText(st.collapsed ? 'BAR' : `BAR · SNAP ${TL().snap.toUpperCase()}${TL().magnet !== false ? ' · MAG' : ''}`, 10, RULER / 2); g.fillText(st.collapsed ? '' : 'SECTION', 10, RULER + SECT / 2);
-    g.fillStyle = density() === 'off' ? C.muted : C.fg; g.fillText(st.collapsed ? 'MKR' : `MARKERS · ${DENSITY_LABEL[density()].toUpperCase()} ▾`, 10, RULER + SECT + MARK / 2);
+    g.fillStyle = C.panel; g.fillRect(0, 0, hx, TOP); g.fillStyle = C.muted; g.font = '500 11px "Instrument Sans", sans-serif';
+    g.fillText(st.collapsed ? 'Bar' : 'Bars', 10, RULER / 2); g.fillText(st.collapsed ? '' : 'Section', 10, RULER + SECT / 2);
+    g.fillStyle = density() === 'off' ? C.muted : C.fg; g.fillText(st.collapsed ? 'MKR' : `Markers: ${DENSITY_LABEL[density()].toLowerCase()} ▾`, 10, RULER + SECT + MARK / 2);
     g.fillStyle = C.line2; g.fillRect(0, RULER, hx, 1); g.fillStyle = C.line; g.fillRect(0, RULER + SECT, hx, 1); g.fillStyle = C.line2; g.fillRect(0, TOP - 1, hx, 1);
     // vertical scroll affordance
     const total = totalH(), view = LB - TOP; if (!st.collapsed && total > view + 1) { const th = Math.max(18, view * view / total), ty = TOP + (view - th) * st.vscroll / (total - view); g.fillStyle = C.line2; g.fillRect(W - 4, TOP, 4, view); g.fillStyle = C.muted; g.fillRect(W - 4, ty, 4, th);
@@ -266,7 +266,7 @@ export function createCueTimeline(app, cv) {
     if (drag && drag.kind === 'marquee' && drag.moved) { const [x0, y0, x1, y1] = drag.box; g.strokeStyle = C.acc; g.setLineDash([4, 3]); g.strokeRect(Math.min(x0, x1) + .5, Math.min(y0, y1) + .5, Math.abs(x1 - x0), Math.abs(y1 - y0)); g.setLineDash([]); g.fillStyle = C.acc; g.globalAlpha = .08; g.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); g.globalAlpha = 1; }
     // playhead
     const px = Math.round(xOf(st.playhead)); if (px >= hx && px <= W) { g.fillStyle = C.acc; g.fillRect(px - .5, 0, 2, LB); g.beginPath(); g.moveTo(px - 6, 0); g.lineTo(px + 7, 0); g.lineTo(px + .5, 8); g.fill(); }
-    if (st.graph) { g.fillStyle = C.acc; g.font = '500 10px "JetBrains Mono", monospace'; g.textAlign = 'right'; g.fillText('GRAPH · E closes', W - 12, TOP + 10); g.textAlign = 'left'; }
+    if (st.graph) { g.fillStyle = C.acc; g.font = '500 10px "JetBrains Mono", monospace'; g.textAlign = 'right'; g.fillText('Graph, E closes it', W - 12, TOP + 10); g.textAlign = 'left'; }
     dirty = false;
   }
   // ---------------------------------------------------------------- hit testing

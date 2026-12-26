@@ -14,6 +14,7 @@ import { buildRegistry } from './v8/registry.js';
 import { STAGES, loadFonts } from './v8/core.js';
 import { analyzeBuffer, decodeFile, metaFromFilename, synthDemo, regrid } from './analysis/index.js';
 import { loopBuffer } from './export/audio.js';
+import { introAudio } from './export/introaudio.js';
 import { createMotion } from './ui/motion.js';
 import { createTimeline } from './ui/timeline.js';
 import { createCueTimeline } from './ui/cuetimeline.js';
@@ -33,6 +34,7 @@ import { createHistory } from './ui/history.js';
 import { createPresets } from './ui/presets.js';
 import { createSimpleMode } from './ui/simple.js';
 import { createTimelineGuide } from './ui/tlguide.js';
+import { createPsTimeline } from './ui/pstimeline.js';
 import { createShotList } from './ui/shotlist.js';
 import { createAddLayer, createWorkspaces, createCoverPresets } from './ui/addlayer.js';
 import { createReview } from './ui/review.js';
@@ -92,7 +94,7 @@ async function boot() {
   // v22: edit in the timeline (inline values, text clips, context menu), task controls + coach, the status strip
   app.tlEdit = createTimelineEdit(app); app.quick = createQuick(app); app.statusBar = createStatusBar(app);
   // v23: + Layer menu (grouped, described), workspaces (Edit / Motion / Audio / Export), Adobe-style rich tooltips
-  app.addLayer = createAddLayer(app); app.workspaces = createWorkspaces(app); app.tips = createTips(document); app.pip = createPip(app); app.history = createHistory(app); app.presets = createPresets(app); app.simple = createSimpleMode(app); app.effects = createEffects(app); app.tlGuide = createTimelineGuide(app);
+  app.addLayer = createAddLayer(app); app.workspaces = createWorkspaces(app); app.tips = createTips(document); app.pip = createPip(app); app.history = createHistory(app); app.presets = createPresets(app); app.simple = createSimpleMode(app); app.effects = createEffects(app); app.tlGuide = createTimelineGuide(app); app.psTl = createPsTimeline(app);
   store.subscribe(() => { const tr = store.session.track, el = document.getElementById('mediaAud'); if (el) el.textContent = tr ? `${tr.meta.name} · ${Math.round(tr.bpm)} BPM · ${tr.key || ''}` : ''; });
   motion.press(document.body);
   let userClip = false;
@@ -100,15 +102,29 @@ async function boot() {
   const accent = () => { const S = STAGES[store.project.stage] || STAGES.nigredo, r = document.documentElement.style; r.setProperty('--st-acc', S.grey ? '#f2f2f2' : S.name === 'ALBEDO' ? '#d2674d' : S.hot === '#ff5cc8' ? '#c48cff' : S.sig1); r.setProperty('--st-acc-light', S.grey ? '#141414' : S.name === 'ALBEDO' ? '#a8432e' : S.name === 'CITRINITAS' ? '#8a5a12' : '#6d2fc0'); app.cuetl.recolor(); app.timeline.recolor(); };
   A.accent = accent;
   // ---- transport
+  // the orbit intro: PRE_S seconds before beat 0 (player look), in the preview exactly as in the MP4
+  app.preS = (p = store.project) => (p.export.preroll !== false && p.look === 'player' && cues.ev().value('intro.on', 0, true) !== false ? PRE_S : 0);
+  A.startT = () => store.project.inT - app.preS();
+  let introKey = '', introP = null;
+  app.introBuffer = () => { const p = store.project, buf = store.session.buffer, entry = app.clip.current(), pre = app.preS(); if (!buf || !entry || !pre) return Promise.resolve(null);
+    const v = app.media && app.media.voice, k = [p.inT, p.outT, p.aspect, pre, p.export.loopSafe, p.export.clicks, cues.version, v && v.name + v.blob.size, Object.keys((app.media && app.media.sfx) || {}).join(), app.clip.current().ready].join('|');
+    if (k !== introKey || introP.buf !== buf) { introKey = k; const beat = A.loopBuf(); introP = entry.promise.then(() => introAudio(app, p, beat, { entry, pre, render: () => app.renderFrame(p.inT - pre, makeSurface(54, 96), p, store.session.track, { entry }) })).catch((e) => { console.warn('[u2c] intro audio', e); return null; }); introP.buf = buf; }
+    return introP; };
   A.loopBuf = () => { const p = store.project, tr = store.session.track; return loopBuffer(store.session.buffer, p.inT, p.outT, tr ? Math.min(tr.spb, (p.outT - p.inT) / 4) : .02, p.export.loopSafe); };
-  A.playLoop = (t) => { const p = store.project; clock.playBuffer(A.loopBuf(), { offset: Math.max(0, t - p.inT), map: (x) => p.inT + x, kind: 'loop' }); };
-  A.seek = (t) => { const p = store.project; if (clock.playing && p.loop && clock.mode === 'loop' && t >= p.inT && t < p.outT) A.playLoop(t); else clock.seek(t); app.studio.markDirty(); };
-  A.togglePlay = () => { if (clock.playing) { clock.pause(); return; } const p = store.project; let t = clock.time(); if (t >= p.outT - .05 || t < p.inT - .01) t = p.inT; const L = app.cuetl.state.loop, tr = store.session.track;
-    if (L && tr) { const a = p.inT + L.a * tr.spb, b = p.inT + L.b * tr.spb; if (t < a || t >= b) t = a; clock.play(t); } else if (p.loop) A.playLoop(t); else clock.play(t); };
+  let ask = 0; clock.onChange(() => { ask++; });   // a later pause / play cancels a pending intro start
+  A.playLoop = (t) => { const p = store.project, pre = app.preS();
+    const beatOnly = () => clock.playBuffer(A.loopBuf(), { offset: Math.max(0, t - p.inT), map: (x) => p.inT + x, kind: 'loop' });
+    if (!pre) return beatOnly();
+    clock.ensure(); clock.ctx.resume(); const my = ++ask;
+    app.introBuffer().then((b) => { if (my !== ask) return; if (!b) return beatOnly(); const t0 = p.inT - pre;   // intro + beat as one piece: it loops back to the orbit, like the video
+      clock.playBuffer(b, { offset: Math.max(0, t - t0), loop: !!p.loop, map: (x) => t0 + x, kind: p.loop ? 'loop' : 'track' }); }); };
+  A.seek = (t) => { const p = store.project; if (clock.playing && (app.preS() || (p.loop && clock.mode === 'loop')) && t >= A.startT() && t < p.outT) A.playLoop(t); else clock.seek(t); app.studio.markDirty(); };
+  A.togglePlay = () => { if (clock.playing) { clock.pause(); return; } const p = store.project; let t = clock.time(); if (t >= p.outT - .05 || t < A.startT() - .01) t = A.startT(); const L = app.cuetl.state.loop, tr = store.session.track;
+    if (L && tr) { const a = p.inT + L.a * tr.spb, b = p.inT + L.b * tr.spb; if (t < a || t >= b) t = a; clock.play(t); } else if (p.loop || app.preS()) A.playLoop(t); else clock.play(t); };
   A.loopChanged = () => { app.studio.markDirty(); };
   // ---- section, look, stage, aspect
   A.setClip = (a, b, why) => { userClip = true; store.set({ project: { inT: a, outT: b } }, why); app.timeline.setClip(a, b); afterClip(); };
-  A.applyHook = (sec) => { const tr = store.session.track; if (!tr) return; const [a, b] = hook(tr, sec); store.set({ project: { inT: a, outT: b, clipLen: sec } }); app.timeline.setClip(a, b); clock.seek(a); afterClip(); };
+  A.applyHook = (sec) => { const tr = store.session.track; if (!tr) return; const [a, b] = hook(tr, sec); store.set({ project: { inT: a, outT: b, clipLen: sec } }); app.timeline.setClip(a, b); clock.seek(a - app.preS()); afterClip(); };
   function afterClip() { app.studio.readouts(); app.cuetl.fit(); const e = app.clip.current(); if (e) e.promise.then(() => syncCues()); app.exporter.info(); app.studio.markDirty(); }
   A.setLook = (id) => { store.set({ project: { look: id } }); cues.edit((s) => { setFirst(s, 'look', id); s.base.look = id; refreshAutoIn(s); }, 'look'); app.panels.sync(); app.exporter.info(); };
   A.setStage = (id) => { store.set({ project: { stage: id } }); cues.edit((s) => { setFirst(s, 'stage', id); s.base.stage = id; refreshAutoIn(s); }, 'stage'); accent(); app.panels.sync(); app.exporter.info(); };
@@ -153,7 +169,7 @@ async function boot() {
   A.openStudio = (look, aspect) => { clock.pause(); store.set({ project: { aspect: aspect || store.project.aspect } }); if (look && look !== store.project.look) A.setLook(look);
     $('#home').hidden = true; $('#studio').hidden = false; $('#backBtn').hidden = false; $('#exportTop').hidden = false; accent();
     app.studio.setAspectUI(); app.studio.layout(); app.timeline.build(store.session.track); app.studio.readouts(); app.panels.sync(); app.exporter.info(); app.cuetl.fit(); app.inspector.show();
-    motion.viewIn($('#studio')); clock.seek(store.project.inT); app.studio.markDirty(); window.scrollTo(0, 0); };
+    motion.viewIn($('#studio')); clock.seek(A.startT()); app.studio.markDirty(); window.scrollTo(0, 0); };
   A.closeStudio = () => { clock.pause(); $('#studio').hidden = true; $('#home').hidden = false; $('#backBtn').hidden = true; $('#exportTop').hidden = true; app.grid.refresh(); motion.viewIn($('#home')); };
   $('#backBtn').onclick = A.closeStudio;
   $('#exportTop').onclick = () => $('.tabs [data-tab="export"]').click();

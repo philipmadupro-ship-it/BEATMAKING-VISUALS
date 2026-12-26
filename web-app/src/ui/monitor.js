@@ -38,6 +38,14 @@ export function createMonitor(app) {
   document.addEventListener('click', (e) => { if (!e.target.closest('#guideMenu,#guidesBtn')) { $('#guideMenu').hidden = true; $('#guidesBtn').setAttribute('aria-expanded', 'false'); } });
   $('#guideMenu').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#guideMenu').hidden = true; $('#guidesBtn').focus(); } });
   drawGuides();
+  // any other toolbar menu: <button data-menu="id"> toggles #id
+  for (const b of document.querySelectorAll('[data-menu]')) {
+    const m = document.getElementById(b.dataset.menu); if (!m) continue;
+    const show = (v) => { m.hidden = !v; b.setAttribute('aria-expanded', String(v)); };
+    b.addEventListener('click', () => { const v = m.hidden; show(v); if (v) m.querySelector('button,input,select')?.focus(); });
+    document.addEventListener('click', (e) => { if (!m.hidden && !m.contains(e.target) && !b.contains(e.target)) show(false); });
+    m.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); show(false); b.focus(); } });
+  }
 
   // ---------------------------------------------------------------- resolution
   const resSel = $('#resSel');
@@ -70,10 +78,10 @@ export function createMonitor(app) {
 
   // ---------------------------------------------------------------- transport: frame step, loop in/out
   const fps = () => P().export.fps || 30;
-  function stepFrames(n) { const p = P(); app.clock.pause(); app.actions.seek(Math.max(p.inT, Math.min(p.outT - 1 / fps(), app.clock.time() + n / fps()))); }
+  function stepFrames(n) { const p = P(); app.clock.pause(); app.actions.seek(Math.max(app.actions.startT(), Math.min(p.outT - 1 / fps(), app.clock.time() + n / fps()))); }
   $('#frBack').addEventListener('click', () => stepFrames(-1)); $('#frFwd').addEventListener('click', () => stepFrames(1));
   function loopIO(on) { const T = tl(), want = on == null ? !T.state.loop : on;
-    if (!want) T.clearLoop(); else if (!T.state.loop) { const a = Math.floor(T.state.playhead / 4) * 4, tot = (P().outT - P().inT) / track().spb; T.state.loop = { a, b: Math.min(tot, a + 16) }; T.markDirty(); app.actions.loopChanged && app.actions.loopChanged(); }
+    if (!want) T.clearLoop(); else if (!T.state.loop) { const a = Math.max(0, Math.floor(T.state.playhead / 4) * 4), tot = (P().outT - P().inT) / track().spb; T.state.loop = { a, b: Math.min(tot, a + 16) }; T.markDirty(); app.actions.loopChanged && app.actions.loopChanged(); }
     syncLoop(); }
   const syncLoop = () => $('#loopIOBtn').setAttribute('aria-pressed', String(!!(tl() && tl().state.loop)));
   $('#loopIOBtn').addEventListener('click', () => loopIO());
@@ -120,7 +128,7 @@ export function createMonitor(app) {
     for (let b = b0; b < b1; b += q) { const c = cache.get(b.toFixed(4)); const x = T.xOf(b), w = q * ppb; if (x + w < head || !c) continue;
       const cw = Math.min(w, tw), sx = (tw - cw) / 2 / tw * c.width; sctx.save(); sctx.beginPath(); sctx.rect(head, 0, r.width - head, th); sctx.clip();
       sctx.drawImage(c, sx, 0, cw / tw * c.width, c.height, x + (w - cw) / 2, 0, cw, th); sctx.restore(); }
-    sctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--muted') || '#999'; sctx.font = '500 10px "JetBrains Mono", monospace'; sctx.textBaseline = 'middle'; sctx.fillText('FILM', 8, th / 2);
+    sctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--muted') || '#999'; sctx.font = '500 11px "Instrument Sans", sans-serif'; sctx.textBaseline = 'middle'; sctx.fillText('Film', 8, th / 2);
   }
   requestAnimationFrame(thumbTick);
 

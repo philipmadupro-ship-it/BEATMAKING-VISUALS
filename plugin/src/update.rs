@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, RwLock};
 use u2c_updater as u;
 
-/// Commit this plugin was built from ("dev" for local builds).
+/// Commit this plugin was built from ("dev" for anything but a release build).
 pub const BUILD: &str = env!("GIT_SHA");
 
 static WEBROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
@@ -51,7 +51,7 @@ fn set_webroot(v: Option<(String, PathBuf)>) {
 
 /// Start the background checks (once per process).
 pub fn start() {
-    if cfg!(test) || std::env::var_os("U2C_NO_UPDATE").is_some() {
+    if cfg!(test) || BUILD == "dev" || std::env::var_os("U2C_NO_UPDATE").is_some() {
         return;
     }
     std::thread::spawn(|| {

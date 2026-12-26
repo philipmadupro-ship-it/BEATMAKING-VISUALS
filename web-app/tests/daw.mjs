@@ -27,7 +27,7 @@ if (CACHE) await ctx.route(/^https:\/\/(cdn\.jsdelivr\.net|fonts\.googleapis\.co
 
 // ---- a mock of the plugin's WebSocket: a simulated host at 128 BPM that plays a kick on every beat
 const SR = 44100, BPM = 128, SPB = 60 / BPM;
-const T0 = Date.now(), host = { playing: false, t0: 0, beat0: 0, jump: 0 }, rx = { saved: [], names: [], capOn: false, reveal: [], recsAsked: 0 };
+const T0 = Date.now(), host = { playing: false, t0: 0, beat0: 0, jump: 0 }, rx = { saved: [], names: [], capOn: false, reveal: [], recsAsked: 0, store: [], beatOpen: false, beatBytes: 0 };
 const widxNow = () => Math.floor((Date.now() - T0) / 1000 * SR);
 const beatsNow = () => (host.playing ? host.beat0 + (Date.now() - host.t0) / 1000 * BPM / 60 : host.beat0);
 let cursor = 0, sock = null;
@@ -37,13 +37,14 @@ await page.routeWebSocket(/127\.0\.0\.1:17871/, (ws) => {
   sock = ws;
   const iv = setInterval(() => ws.send(JSON.stringify({ t: 'transport', bpm: BPM, beats: beatsNow(), widx: widxNow(), jump: host.jump, playing: host.playing, ts: [4, 4], loop: null, rms: 0, peak: 0, sr: SR })), 16);
   ws.onMessage((m) => {
-    if (typeof m !== 'string') { rx.saved.push(m.length); return; }
+    if (typeof m !== 'string') { if (rx.beatOpen) rx.beatBytes += m.length; else rx.saved.push(m.length); return; }
     const j = JSON.parse(m);
     if (j.t === 'pull') { const w = widxNow(), from = cursor || w - 4410, n = Math.min(w - from, 32768); if (n <= 0) return; cursor = from + n;
       const b = Buffer.alloc(20 + n * 8); b.write('PCM0', 0); b.writeUInt32LE(SR, 4); b.writeUInt32LE(n, 8); b.writeDoubleLE(from, 12);
       for (let i = 0; i < n; i++) { const v = host.playing ? kickAt(from + i) : 0; b.writeFloatLE(v, 20 + i * 4); b.writeFloatLE(v * 0.9, 20 + (n + i) * 4); } ws.send(b); }
     else if (j.t === 'cap') { rx.capOn = j.on; if (j.on) ws.send(JSON.stringify({ t: 'cap_status', msg: 'ok' })); }
     else if (j.t === 'recordings') { rx.recsAsked++; ws.send(JSON.stringify({ t: 'recordings', list: [{ name: 'u2c-daw-1080x1920-old.mp4', path: '/tmp/u2c-test/u2c-daw-1080x1920-old.mp4', size: 1000, age: 5 }] })); }
+    else if (/^store_/.test(j.t)) { rx.store.push(j); if (j.t === 'store_hello') ws.send(JSON.stringify({ t: 'store', state: 'out', code: '', url: '', name: '', msg: '', error: false, pct: null, tracks: null, track: null })); if (j.t === 'store_file_begin') rx.beatOpen = true; if (j.t === 'store_file_end') rx.beatOpen = false; }
     else if (j.t === 'reveal') rx.reveal.push(j.name);
     else if (j.t === 'save_begin') rx.names.push(j.name);
     else if (j.t === 'save_end') ws.send(JSON.stringify({ t: 'saved', path: '/tmp/u2c-test/' + rx.names.at(-1) }));
@@ -66,8 +67,8 @@ await page.waitForTimeout(500);
 await ev(() => window.u2c.actions.openStudio('player'));
 await page.waitForFunction(() => window.u2c.clip.current().ready, null, { timeout: 60000 });
 await ev(() => { window.u2c.actions.togglePlay(); }); await page.waitForTimeout(700);
-const own = await ev(() => ({ playing: window.u2c.clock.playing, nonnull: window.__manual.filter((x) => x != null).length, t: window.u2c.clock.time() }));
-ok('host stopped: no DAW clock override, own clock runs', own.nonnull === 0 && own.playing && own.t > 0.2, JSON.stringify(own));
+const own = await ev(() => ({ playing: window.u2c.clock.playing, nonnull: window.__manual.filter((x) => x != null).length, t: window.u2c.clock.time(), start: window.u2c.actions.startT() }));
+ok('host stopped: no DAW clock override, own clock runs from the orbit intro', own.nonnull === 0 && own.playing && own.start < 0 && own.t > own.start + 0.2, JSON.stringify(own));
 await ev(() => window.u2c.clock.pause());
 
 // ---- host playing: the app follows the interpolated PPQ every frame
@@ -264,6 +265,27 @@ await ev(() => { document.querySelector('#u2cDaw [data-tp]').click(); document.q
 ok('sync nudge: +10 / -10 ms steps', await ev(() => document.querySelector('#u2cDaw [data-t]').value === '10' && window.u2c.daw.state.lat === 10));
 const rs = await ev(async () => { const R = await import('/src/bridge/record.js'); return { a: R.recordSpec('916', '1080p', 30), b: R.recordSpec('169', '4k', 60), c: R.recordSpec('916', '4k', 30) }; });
 ok('Record sizes: 1080x1920 / 1920x1080, 4K 2160x3840 / 3840x2160 at 30 or 60 fps, 4K at 40 Mbps or more', rs.a.W === 1080 && rs.a.H === 1920 && rs.b.W === 3840 && rs.b.H === 2160 && rs.b.fps === 60 && rs.c.W === 2160 && rs.c.H === 3840 && rs.c.mbps >= 40);
+
+// ---- the store: sign in with a code, send a beat as a draft, send its video
+const storeSays = async (x) => { sock.send(JSON.stringify({ t: 'store', state: 'out', code: '', url: '', name: '', msg: '', error: false, pct: null, tracks: null, track: null, ...x })); await page.waitForTimeout(150); };
+const seen = (sel) => ev((sel) => { const n = document.querySelector('#u2cDaw ' + sel); return !!n && !n.closest('[hidden]'); }, sel), TR = '40000000-0000-4000-8000-0000000000a1';
+ok('Store: the panel says hello and offers Connect; nothing else is sent by itself', rx.store.map((x) => x.t).join() === 'store_hello' && await seen('[data-sgo]') && !await seen('[data-ssend]'), rx.store.map((x) => x.t).join());
+await ev(() => document.querySelector('#u2cDaw [data-sgo]').click()); await storeSays({ state: 'code', code: 'ABCD-EFGH', url: 'https://store.example/link' });
+ok('Store: Connect asks the plugin, then the code is shown', rx.store.at(-1).t === 'store_connect' && await seen('[data-scode]') && await ev(() => document.querySelector('#u2cDaw [data-scode]').textContent === 'ABCD-EFGH'));
+await storeSays({ state: 'in', name: 'UCHE', tracks: [{ id: TR, title: '<b>Old</b>' }] });
+ok('Store: signed in, Send waits for a file; titles are text, not markup', await ev(() => document.querySelector('#u2cDaw [data-ssend]').disabled && document.querySelector('#u2cDaw [data-sas]').options[1].textContent === 'New version of <b>Old</b>'));
+await page.setInputFiles('#u2cDaw [data-sf]', { name: 'Night_Shift.wav', mimeType: 'audio/wav', buffer: Buffer.alloc(2_500_000) }); await ev(() => document.querySelector('#u2cDaw [data-ssend]').click()); await page.waitForTimeout(600);
+ok('Store: Send hands over the whole file, its title and the project tempo, as a new beat', rx.beatBytes === 2_500_000 && rx.store.at(-1).t === 'store_file_end' && rx.store.at(-1).title === 'Night Shift' && rx.store.at(-1).bpm === BPM && rx.store.at(-1).replace === null, JSON.stringify([rx.beatBytes, rx.store.at(-1)]));
+await storeSays({ state: 'in', name: 'UCHE', pct: 40, msg: 'Sending the beat' });
+ok('Store: an upload shows its progress and blocks a second send', await seen('[data-spct]') && await ev(() => document.querySelector('#u2cDaw [data-ssend]').disabled));
+await ev(() => localStorage.setItem('u2c.daw.lengths', JSON.stringify({ 'u2c-daw-1080x1920-old.mp4': 12.5 }))); await storeSays({ state: 'in', name: 'UCHE', url: 'https://store.example/library/1', track: { id: TR, title: 'Night Shift' }, msg: 'Sent.' });
+await ev(() => document.querySelector('#u2cDaw [data-svid]').click()); await page.waitForTimeout(150);
+ok('Store: a recording can follow the beat it belongs to', rx.store.at(-1).t === 'store_send_video' && rx.store.at(-1).track === TR && rx.store.at(-1).aspect === '9:16' && rx.store.at(-1).length === 12.5, JSON.stringify(rx.store.at(-1)));
+await page.locator('#u2cDaw [data-store]').scrollIntoViewIfNeeded(); await page.screenshot({ path: '/tmp/store-in.png' });
+await storeSays({ state: 'code', code: 'ABCD-EFGH', url: 'https://store.example/link' }); await page.screenshot({ path: '/tmp/store-code.png' });
+await storeSays({ msg: 'Could not reach the store', error: true });
+ok('Store: an error is readable and Connect is back', await seen('[data-sgo]') && await ev(() => /reach/.test(document.querySelector('#u2cDaw [data-smsg]').textContent)));
+await page.screenshot({ path: '/tmp/store-out.png' }); await storeSays({});
 
 // ---- phase 3: key detector, panel hiding, coalesced meters, Reader mode
 const kd = await ev(async () => { const D = await import('/src/analysis/dsp.js'), KMIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17], KMAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];

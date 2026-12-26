@@ -40,7 +40,7 @@ const shot = (f) => page.screenshot({ path: path.join(SHOTS, f) });
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const t0 = Date.now();
 await page.goto(URL0);
-await ev(() => { try { localStorage.clear(); localStorage.setItem('u2c.mode.v1', 'pro'); } catch (_) {} }); await page.reload();
+await ev(() => { try { localStorage.clear(); localStorage.setItem('u2c.mode.v1', 'pro'); localStorage.setItem('u2c.tlview', 'tracks'); } catch (_) {} }); await page.reload();
 await page.waitForFunction(() => document.documentElement.dataset.track === '1', null, { timeout: 120000 });
 ok('boot + demo analysis', true, ((Date.now() - t0) / 1000).toFixed(1) + ' s');
 // ---- upload the test beat
@@ -277,7 +277,7 @@ await page.keyboard.press('ControlOrMeta+z');   // paste attributes
 // 10. effect controls: grouped per element, mini key strip per animated property, scrubby label, ‹ › per property
 await tlEv(() => window.u2c.cuetl.clearSel()); await page.click('.tabs [data-tab="inspect"]'); await page.selectOption('#insp [data-k="element"]', 'pendant'); await page.waitForTimeout(100);
 const fxv = await ev(() => ({ groups: document.querySelectorAll('#insp details.fx').length, strips: document.querySelectorAll('#insp .prop[data-path="pendant.amp"] .kstrip i').length }));
-const lb = await page.locator('#insp .prop[data-path="pendant.period"] [data-scrub]').boundingBox(); const per0 = await tlEv(() => window.u2c.cues.ev().value('pendant.period', window.u2c.cuetl.state.playhead, 2));
+const perL = page.locator('#insp .prop[data-path="pendant.period"] [data-scrub]'); await perL.scrollIntoViewIfNeeded(); const lb = await perL.boundingBox(); const per0 = await tlEv(() => window.u2c.cues.ev().value('pendant.period', window.u2c.cuetl.state.playhead, 2));
 await page.mouse.move(lb.x + 10, lb.y + lb.height / 2); await page.mouse.down(); await page.mouse.move(lb.x + 40, lb.y + lb.height / 2, { steps: 4 }); await page.mouse.up();
 const per1 = await tlEv(() => window.u2c.cues.ev().value('pendant.period', window.u2c.cuetl.state.playhead, 2)); await page.focus('#cueCv'); await page.keyboard.press('ControlOrMeta+z');
 await seekB(0.5); await page.click('#insp .prop[data-path="pendant.amp"] [data-act="nk"]'); const ecNav = await tlEv(() => window.u2c.cuetl.state.playhead);
@@ -319,7 +319,7 @@ if (!process.env.NOEXPORT) {
   ok('export (4 bars, offline encoder)', res.size > 10000, `${res.name} · ${res.info} · wall ${((Date.now() - t1) / 1000).toFixed(1)} s`);
   const b64 = await page.$eval('#results .res video', async (v) => { const b = await (await fetch(v.src)).blob(); return await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(b); }); });
   const mp4 = path.join(SHOTS, res.name); fs.writeFileSync(mp4, Buffer.from(b64, 'base64'));
-  try { const want = await ev(() => { const p = window.u2c.store.project; return p.outT - p.inT; });
+  try { const want = await ev(() => { const p = window.u2c.store.project; return p.outT - p.inT + window.u2c.preS(p); /* the video opens with the orbit intro */ });
     const pr = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_type,codec_name,width,height,nb_read_frames,r_frame_rate:format=duration,format_name', '-of', 'json', mp4]).toString());
     const v = pr.streams.find((s) => s.codec_type === 'video'), a = pr.streams.find((s) => s.codec_type === 'audio'), dur = +pr.format.duration;
     ok('ffprobe: valid MP4 of the 4-bar section', /mp4/.test(pr.format.format_name) && v && a && Math.abs(dur - want) < .1 && Math.abs(+v.nb_read_frames - Math.round(want * 30)) <= 1, `${pr.format.format_name} · ${v.codec_name} ${v.width}×${v.height} ${v.nb_read_frames} frames @ ${v.r_frame_rate} · ${a.codec_name} · ${dur.toFixed(3)} s (section ${want.toFixed(3)} s)`);

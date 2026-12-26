@@ -30,13 +30,15 @@ export function createPanels(app) {
   // ---- Look tab
   function looks() {
     const tr = app.store.session.track, box = $('#lookGrid'), p = P(); box.innerHTML = '';
-    const { W, H } = ASPECTS[p.aspect], cw = p.aspect === '916' ? 108 : 160, ch = Math.round(cw * H / W), s2 = makeSurface(cw * 2, ch * 2), t = app.clock.time();
+    const { W, H } = ASPECTS[p.aspect], cw = p.aspect === '916' ? 108 : 160, ch = Math.round(cw * H / W), s2 = makeSurface(cw * 2, ch * 2), t = P().inT + (P().outT - P().inT) * .42;   // a moment inside the drop, so the presets look different from each other
     // v23 (user: every look is a preset of the player, always changeable): the player presets first (live thumbnails of this beat), the legacy looks folded away
     const isP = p.look === 'player', curP = app.cues.sheet.meta.preset || 'default', e0 = app.clip.current();
+    // each preset is shown on a camera visit of its own (they share the bench shot, so one fixed moment made them look alike)
+    let spare = 0; const seen = new Set(), momentOf = (sheet) => { const T = sheet.tracks.find((x) => x.path === 'camera.shot'), K = (T ? T.keys : []).filter((k) => k.v !== 'wide' && (k.b + 3) * tr.spb < P().outT - P().inT); const k = K.find((q) => !seen.has(q.v)); if (k) { seen.add(k.v); return P().inT + (k.b + 2.5) * tr.spb; } return P().inT + (P().outT - P().inT) * [.06, .97, .2, .42][spare++ % 4]; };
     for (const id of PLAYER_PRESETS) { const b = document.createElement('button'); b.className = 'lk'; b.setAttribute('aria-pressed', isP && id === curP); b.setAttribute('aria-label', `${PRESETS[id].name} preset`); b.dataset.tip = `${PRESETS[id].name}|${PRESETS[id].blurb}. Switching keeps every track you edited by hand.`;
-      b.innerHTML = `<canvas width="${cw}" height="${ch}"></canvas><b>${PRESETS[id].name}</b><span>${PRESETS[id].blurb}</span>`; b.onclick = () => { if (P().look !== 'player') app.actions.setLook('player'); app.actions.applyPreset(id); looks(); }; box.appendChild(b);
+      b.innerHTML = `<canvas width="${cw}" height="${ch}"></canvas><b>${PRESETS[id].name}</b>`; b.onclick = () => { if (P().look !== 'player') app.actions.setLook('player'); app.actions.applyPreset(id); looks(); }; box.appendChild(b);
       if (tr && e0 && e0.ready) { const sheet = generateSheet({ bars: e0.bars, labels: e0.labels, look: 'player', stage: p.stage, aspect: p.aspect, preset: id, meta: { title: p.title, seed: app.cues.sheet.meta.seed, spb: tr.spb } }); sheet.tags = app.cues.sheet.tags;
-        app.renderFrame(t, s2, { ...p, look: 'player' }, tr, { sheet, target: b.querySelector('canvas').getContext('2d') }); } }
+        app.renderFrame(momentOf(sheet), s2, { ...p, look: 'player' }, tr, { sheet, target: b.querySelector('canvas').getContext('2d') }); } }
     const lg = document.createElement('details'); lg.className = 'legacy'; lg.open = !isP; lg.innerHTML = '<summary>Legacy looks <span class="hint">EXE · LAB · SCOPE (no orbit intro)</span></summary><div class="lookgrid"></div>'; box.appendChild(lg);
     for (const id of LOOKS.filter((q) => q !== 'player')) { const b = document.createElement('button'); b.className = 'lk'; b.setAttribute('aria-pressed', id === p.look); b.setAttribute('aria-label', `${LOOK_NAMES[id]} look`);
       b.innerHTML = `<canvas width="${cw}" height="${ch}"></canvas><b>${LOOK_NAMES[id]}</b><span>${LOOK_BLURB[id]}</span>`; b.onclick = () => { app.actions.setLook(id); looks(); }; lg.querySelector('.lookgrid').appendChild(b);

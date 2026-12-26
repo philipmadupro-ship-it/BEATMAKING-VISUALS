@@ -8,23 +8,23 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Caveat:wght@700&family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500;700;800&display=swap">
 <link rel="stylesheet" href="assets/fonts/fonts.css">
 <style>
-/* Tokens. Tactical-telemetry studio chrome, dark first; --accent follows the stage (NIGREDO white, ALBEDO iron oxide,
-   CITRINITAS ochre, RUBEDO violet). Sharp corners everywhere (one radius: 2px). */
+/* Tokens. Quiet studio chrome, dark first: flat surfaces, hairlines, one accent; --accent follows the stage (NIGREDO white, ALBEDO iron oxide,
+   CITRINITAS ochre, RUBEDO violet). Two radii: 4px controls, 8px popovers and dialogs. */
 :root{
   --st-acc:#f2f2f2; --st-acc-light:#161616;
-  --bg:#0c0c0c; --bg-2:#111111; --panel:#141414; --stage:#060606;
+  --bg:#0a0a0b; --bg-2:#0e0e0f; --panel:#101011; --stage:#070708;
   --fg:#ececec; --muted:#9a9a9a; --faint:#8a8a8a;
   --line:rgba(236,236,236,.08); --line-2:rgba(236,236,236,.17); --lane:rgba(255,255,255,.022);
   --accent:var(--st-acc); --on-accent:#0c0c0c; --tint:rgba(236,236,236,.07); --danger:#ff6b5a;
   --sans:"Instrument Sans","Space Grotesk",ui-sans-serif,system-ui,sans-serif;
-  --ui:"Barlow Condensed","Instrument Sans",ui-sans-serif,system-ui,sans-serif;   /* v26 utility type (brand: condensed grotesque, caps, tracked) */
+  --ui:var(--sans);
   --display:"Akira Expanded","Unbounded","Instrument Sans",ui-sans-serif,system-ui,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-  --glass:rgba(20,20,20,.72); --hi:rgba(255,255,255,.06);
-  --radius:2px; --ease:cubic-bezier(.2,.7,.2,1);
+  --ctl:rgba(236,236,236,.045); --ctl-h:rgba(236,236,236,.09); --hi:transparent;
+  --radius:4px; --r-pop:8px; --ease:cubic-bezier(.2,.7,.2,1);
   color-scheme:dark;
 }
 @media (prefers-color-scheme: light){
@@ -32,7 +32,7 @@
     --bg:#ecebe7; --bg-2:#f3f2ef; --panel:#f7f6f3; --stage:#121212;
     --fg:#141414; --muted:#545454; --faint:#5e5e5e;
     --line:rgba(20,20,20,.10); --line-2:rgba(20,20,20,.22); --lane:rgba(0,0,0,.025);
-    --accent:var(--st-acc-light); --on-accent:#f7f6f3; --tint:rgba(20,20,20,.06); --danger:#b3261e;
+    --accent:var(--st-acc-light); --on-accent:#f7f6f3; --tint:rgba(20,20,20,.06); --ctl:rgba(20,20,20,.035); --ctl-h:rgba(20,20,20,.08); --danger:#b3261e;
     color-scheme:light;
   }
 }
@@ -40,7 +40,7 @@
   --bg:#ecebe7; --bg-2:#f3f2ef; --panel:#f7f6f3; --stage:#121212;
   --fg:#141414; --muted:#545454; --faint:#5e5e5e;
   --line:rgba(20,20,20,.10); --line-2:rgba(20,20,20,.22); --lane:rgba(0,0,0,.025);
-  --accent:var(--st-acc-light); --on-accent:#f7f6f3; --tint:rgba(20,20,20,.06); --danger:#b3261e;
+  --accent:var(--st-acc-light); --on-accent:#f7f6f3; --tint:rgba(20,20,20,.06); --ctl:rgba(20,20,20,.035); --ctl-h:rgba(20,20,20,.08); --danger:#b3261e;
   color-scheme:light;
 }
 body{background:var(--bg);color:var(--fg)}
@@ -48,14 +48,13 @@ body{background:var(--bg);color:var(--fg)}
 <link rel="stylesheet" href="src/styles.css">
 
 <header class="top">
-  <div class="brand"><i class="mark" aria-hidden="true"></i><b>U2C</b><span>/ studio</span></div>
+  <div class="brand"><i class="mark" aria-hidden="true"></i><b>U2C</b><span>Studio</span></div>
+  <nav class="crumbs" aria-label="Project"><button class="lnk" id="projBtn" aria-haspopup="dialog" title="Projects (Shift+Cmd/Ctrl+S)">Projects</button><button class="lnk" id="backBtn" title="Back to the looks" hidden>Looks</button></nav>
   <div class="proj"><input id="projTitle" aria-label="Beat title" value="Night Shift"><span class="saved" id="savedTxt">saved locally</span></div>
   <div class="seg ws" id="wsSeg" role="group" aria-label="Workspace"></div>
-  <button class="btn small" id="projBtn" aria-haspopup="dialog" title="Projects (Shift+Cmd/Ctrl+S)">Projects</button>
-  <button class="btn small kbtn" id="palBtn" aria-haspopup="dialog" aria-label="Command palette" title="Command palette (Cmd/Ctrl+K)"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg><kbd id="palKbd">Ctrl K</kbd></button>
-  <button class="ib sm" id="keysBtn" aria-haspopup="dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+  <button class="btn small kbtn" id="palBtn" aria-haspopup="dialog" title="Search every control (Cmd/Ctrl+K)"><svg class="ic" width="14" height="14" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg><span>Search controls</span><kbd id="palKbd">Ctrl K</kbd></button>
+  <button class="ib sm" id="keysBtn" aria-haspopup="dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M140,180a12,12,0,1,1-12-12A12,12,0,0,1,140,180ZM128,72c-22.06,0-40,16.15-40,36v4a8,8,0,0,0,16,0v-4c0-11,10.77-20,24-20s24,9,24,20-10.77,20-24,20a8,8,0,0,0-8,8v8a8,8,0,0,0,16,0v-.72c18.24-3.35,32-17.9,32-35.28C168,88.15,150.06,72,128,72Zm104,56A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></svg></button>
   <button class="btn small" id="creditsBtn" aria-expanded="false">Credits</button>
-  <button class="btn small" id="backBtn" hidden>Looks</button>
   <button class="btn primary" id="exportTop" hidden>Export</button>
   <div class="pop" id="credits" hidden>
     <div class="lbl">Open-source credits</div>
@@ -69,23 +68,20 @@ body{background:var(--bg);color:var(--fg)}
 <section id="home">
  <div class="home-in">
   <header class="home-title">
-   <span class="fig-l" aria-hidden="true">FIG 000 · U2C STUDIO · BEAT-PREVIEW EDITOR</span>
    <h1><span>Your beat,</span> <span>in chains.</span></h1>
-   <span class="home-echo" aria-hidden="true">U2C</span>
-   <ol class="home-steps" aria-label="How it works"><li><i>[01]</i> drop a beat</li><li><i>[02]</i> pick a look</li><li><i>[03]</i> export</li></ol>
   </header>
   <div class="coach" id="coachHome" role="note" aria-label="First-run guide" hidden></div>
   <div class="hero">
    <div class="drop" id="drop">
      <div>
-       <span class="lbl fig-n">[01] Drop a beat</span>
-       <p>Drop a beat. U2C Studio measures it, builds the lab looks on its grid, and gives you a timeline to decide what happens when.</p>
+       <h2 class="drop-t">Drop a beat</h2>
+       <p>Studio reads the tempo and key, then builds every look on its grid.</p>
      </div>
      <div class="row">
        <label class="btn primary" for="file">Choose audio</label>
        <input type="file" id="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aif,.aiff,.ogg" hidden>
        <button class="btn" id="demoBtn">Reload demo beat</button>
-       <span class="hint">mp3 · wav · flac · m4a, or drag a file here</span>
+       <span class="hint">MP3, WAV, FLAC or M4A</span>
      </div>
      <div class="prog"><i id="anaProg"></i></div>
      <div class="status" id="status" role="status">Loading…</div>
@@ -105,10 +101,10 @@ body{background:var(--bg);color:var(--fg)}
   </section>
   <div>
    <div class="looks-head">
-     <h2>Pick a look. Each card is playing your beat.</h2>
+     <h2>Pick a look</h2>
      <div class="inrow"><span class="lbl">Stage</span><div class="seg" id="gridStage"></div><span class="lbl">Format</span><div class="seg" id="gridAspect"><button data-a="916" aria-pressed="true">9:16</button><button data-a="169" aria-pressed="false">16:9</button></div></div>
    </div>
-   <p class="note" id="loopNote" style="margin:8px 0 16px">Previews loop the loudest 8 bars, muted. Hover a card to hear it.</p>
+   <p class="note" id="loopNote" >Every card plays the loudest 8 bars of your beat. Hover one to hear it.</p>
    <div class="grid" id="grid"></div>
   </div>
  </div>
@@ -117,7 +113,7 @@ body{background:var(--bg);color:var(--fg)}
 <section id="studio" hidden>
  <aside class="layers" id="layers" aria-label="Layers">
   <div class="rail" data-pane="layers">
-  <div class="pane-h rail-tabs" id="railTabs" role="tablist"><button role="tab" data-pane="presets" aria-selected="false">Presets</button><button role="tab" data-pane="layers" aria-selected="true">Layers</button><button role="tab" data-pane="media" aria-selected="false">Media</button><button role="tab" data-pane="markers" aria-selected="false">Markers</button><button role="tab" data-pane="history" aria-selected="false">History</button><span class="hint" id="layerCount"></span></div>
+  <div class="pane-h rail-tabs" id="railTabs" role="tablist"><button role="tab" data-pane="presets" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z"/></svg><span>Presets</span></button><button role="tab" data-pane="layers" aria-selected="true"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"/></svg><span>Layers</span></button><button role="tab" data-pane="media" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,16V158.75l-26.07-26.06a16,16,0,0,0-22.63,0l-20,20-44-44a16,16,0,0,0-22.62,0L40,149.37V56ZM40,172l52-52,80,80H40Zm176,28H194.63l-36-36,20-20L216,181.38V200ZM144,100a12,12,0,1,1,12,12A12,12,0,0,1,144,100Z"/></svg><span>Media</span></button><button role="tab" data-pane="markers" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M242.63,96.44l-184-64A8,8,0,0,0,48,40V216a8,8,0,0,0,16,0V173.69l178.63-62.13a8,8,0,0,0,0-15.12ZM64,156.75V51.25L215.65,104Z"/></svg><span>Markers</span></button><button role="tab" data-pane="history" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"/></svg><span>History</span></button><span class="hint" id="layerCount"></span></div>
   <div class="layer-list" id="layerList"></div>
   <div class="media" id="pane-media" aria-label="Media bin">
     <div class="group-h"><span class="lbl">Covers</span><span class="inrow"><button class="btn small" id="mediaAdd">Add images</button><button class="btn small" id="mediaReset">Reset</button></span></div>
@@ -152,25 +148,25 @@ body{background:var(--bg);color:var(--fg)}
  <div class="stage-col">
   <div class="coach slim" id="coachStudio" role="note" aria-label="First-run guide" hidden></div>
   <div class="stage-bar">
-    <div class="inrow"><span class="lbl" id="metaLine">9:16 · 1080×1920 · 30 fps</span><span class="hint" id="measuring"></span></div>
+    <div class="inrow"><button class="ib sm" id="leftToggle" aria-pressed="true" aria-label="Show the left panel" title="Left panel (Cmd/Ctrl+Alt+[)"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z"/></svg></button><span class="lbl" id="metaLine">9:16 · 1080×1920 · 30 fps</span><span class="hint" id="measuring"></span></div>
     <div class="ctrls">
-      <button class="ib sm" id="leftToggle" aria-pressed="true" aria-label="Show the left panel" title="Left panel (Cmd/Ctrl+Alt+[)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="2" width="11" height="10"/><path d="M5 2v10"/></svg></button>
       <div class="seg" id="aspectSeg"><button data-a="916" aria-pressed="true">9:16</button><button data-a="169" aria-pressed="false">16:9</button></div>
       <div class="seg" id="zoomSeg"><button data-z="fit" aria-pressed="true">Fit</button><button data-z="100" aria-pressed="false">100%</button></div>
-      <button class="btn small" id="blurBtn" aria-pressed="false" title="Preview the export's motion blur (same sub-frames as the MP4)">Blur</button>
       <button class="btn small" id="safeBtn" aria-pressed="false">Safe area</button>
-      <span class="menuwrap"><button class="btn small" id="guidesBtn" aria-pressed="false" aria-expanded="false" aria-haspopup="true" aria-controls="guideMenu">Guides</button>
-        <div class="pop menu" id="guideMenu" hidden role="group" aria-label="Viewer guides">
+      <span class="menuwrap"><button class="btn small" id="guidesBtn" aria-pressed="false" aria-expanded="false" aria-haspopup="true" aria-controls="guideMenu">View<svg class="ic" width="12" height="12" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></button>
+        <div class="pop menu" id="guideMenu" hidden role="group" aria-label="Viewer options">
+          <div class="menu-h">Guides</div>
           <label class="tog"><input type="checkbox" data-g="action"> Action safe 93 %</label><label class="tog"><input type="checkbox" data-g="title"> Title safe 90 %</label>
-          <label class="tog"><input type="checkbox" data-g="thirds"> Rule of thirds</label><label class="tog"><input type="checkbox" data-g="center"> Centre cross</label></div></span>
-      <select class="inp mono small" id="resSel" aria-label="Preview resolution" title="Preview resolution (export is always full)"><option value="1">Full</option><option value="0.5">1/2</option><option value="0.25">1/4</option></select>
-      <button class="btn small" id="abBtn" aria-pressed="false" title="Compare A/B: current (left) vs snapshot B (right)">A/B</button>
-      <button class="btn small" id="abSnap" title="Snapshot B = the current state">Snap B</button>
-      <button class="btn small" id="fsBtn">Fullscreen</button>
-      <button class="ib sm" id="rightToggle" aria-pressed="true" aria-label="Show the right panel" title="Right panel (Cmd/Ctrl+Alt+])"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="2" width="11" height="10"/><path d="M9 2v10"/></svg></button>
+          <label class="tog"><input type="checkbox" data-g="thirds"> Rule of thirds</label><label class="tog"><input type="checkbox" data-g="center"> Centre cross</label>
+          <div class="menu-h">Preview</div>
+          <div class="menu-r"><span>Motion blur</span><button class="btn small" id="blurBtn" aria-pressed="false" title="Preview the export's motion blur (same sub-frames as the MP4)">Show</button></div>
+          <div class="menu-r pro"><span>Sharpness</span><select class="inp mono small" id="resSel" aria-label="Preview resolution" title="Preview resolution (export is always full)"><option value="1">Full</option><option value="0.5">1/2</option><option value="0.25">1/4</option></select></div>
+          <div class="menu-r pro"><span>Compare</span><span class="inrow"><button class="btn small" id="abSnap" title="Snapshot B = the current state">Snap B</button><button class="btn small" id="abBtn" aria-pressed="false" title="Compare A/B: current (left) vs snapshot B (right)">A/B</button></span></div></div></span>
+      <button class="ib sm" id="fsBtn" aria-label="Fullscreen" title="Fullscreen"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,48V88a8,8,0,0,1-16,0V56H168a8,8,0,0,1,0-16h40A8,8,0,0,1,216,48ZM88,200H56V168a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H88a8,8,0,0,0,0-16Zm120-40a8,8,0,0,0-8,8v32H168a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V168A8,8,0,0,0,208,160ZM88,40H48a8,8,0,0,0-8,8V88a8,8,0,0,0,16,0V56H88a8,8,0,0,0,0-16Z"/></svg></button>
+      <button class="ib sm" id="rightToggle" aria-pressed="true" aria-label="Show the right panel" title="Right panel (Cmd/Ctrl+Alt+])"><svg class="ic flip" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z"/></svg></button>
     </div>
   </div>
-  <div class="stage" id="stage"><span class="fig" aria-hidden="true">FIG 001 · PROGRAM</span><span class="echo" id="stageEcho" aria-hidden="true"></span><div class="cwrap" id="cwrap"><canvas id="view" width="540" height="960" aria-label="Video preview. Click a window to select it: drag to move, drag a handle to resize (Shift keeps proportions, Alt from the centre). Arrow keys nudge 1 px, Shift 10 px; Alt plus arrows resize; Enter or Escape deselects."></canvas><div class="safe" id="safe" hidden></div><div class="guides" id="guides" hidden aria-hidden="true"></div><div class="abwipe" id="abWipe" hidden role="slider" tabindex="0" aria-label="A/B wipe position" aria-valuemin="0" aria-valuemax="100"><span>A</span><span>B</span></div><span class="abinfo hint" id="abInfo" hidden></span><div class="pick" id="pickBox" hidden></div></div></div>
+  <div class="stage" id="stage"><div class="cwrap" id="cwrap"><canvas id="view" width="540" height="960" aria-label="Video preview. Click a window to select it: drag to move, drag a handle to resize (Shift keeps proportions, Alt from the centre). Arrow keys nudge 1 px, Shift 10 px; Alt plus arrows resize; Enter or Escape deselects."></canvas><div class="safe" id="safe" hidden></div><div class="guides" id="guides" hidden aria-hidden="true"></div><div class="abwipe" id="abWipe" hidden role="slider" tabindex="0" aria-label="A/B wipe position" aria-valuemin="0" aria-valuemax="100"><span>A</span><span>B</span></div><span class="abinfo hint" id="abInfo" hidden></span><div class="pick" id="pickBox" hidden></div></div></div>
   <div class="transport">
     <button class="play" id="playBtn" aria-label="Play"><svg id="playIco" width="16" height="16" viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg></button>
     <button class="ib" id="restartBtn" aria-label="Back to bar 1"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 2v10M12 2L5 7l7 5z" stroke="currentColor" fill="currentColor" stroke-width="1.5"/></svg></button>
@@ -180,20 +176,21 @@ body{background:var(--bg);color:var(--fg)}
     <button class="ib" id="loopBtn" aria-label="Loop the video" aria-pressed="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 6a3 3 0 013-3h6l-2-2M13 10a3 3 0 01-3 3H4l2 2"/></svg></button>
     <span class="tc" id="tc">00:00.000</span>
     <span class="pill" id="barPill">1.1.0</span>
-    <div class="vol"><span class="lbl">Vol</span><input type="range" id="vol" min="0" max="1" step="0.01" value="0.9" aria-label="Volume"></div>
     <div class="readout" id="readout"></div>
+    <div class="songbar" role="group" aria-label="Section length"><button class="btn tiny" data-len="15">15 s</button><button class="btn tiny" data-len="30">30 s</button><button class="btn tiny" data-len="60">60 s</button><button class="btn tiny" data-len="full">Full</button></div>
+    <div class="vol"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm54-106.08a40,40,0,0,1,0,52.88,8,8,0,0,1-12-10.58,24,24,0,0,0,0-31.72,8,8,0,0,1,12-10.58ZM248,128a79.9,79.9,0,0,1-20.37,53.34,8,8,0,0,1-11.92-10.67,64,64,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67A79.83,79.83,0,0,1,248,128Z"/></svg><input type="range" id="vol" min="0" max="1" step="0.01" value="0.9" aria-label="Volume"></div>
   </div>
  </div>
  <aside class="panel">
   <div class="col-grip" id="gripR" role="separator" aria-orientation="vertical" aria-label="Resize the right panel" tabindex="0"></div>
   <div class="tabs" role="tablist">
-    <button role="tab" id="tab-inspect" aria-controls="pane-inspect" data-tab="inspect" aria-selected="true">Inspect</button>
-    <button role="tab" id="tab-look" aria-controls="pane-look" data-tab="look" aria-selected="false">Look</button>
-    <button role="tab" id="tab-text" aria-controls="pane-text" data-tab="text" aria-selected="false">Text</button>
-    <button role="tab" id="tab-meta" aria-controls="pane-meta" data-tab="meta" aria-selected="false">Meta</button>
-    <button role="tab" id="tab-beat" aria-controls="pane-beat" data-tab="beat" aria-selected="false">Beat</button>
-    <button role="tab" id="tab-export" aria-controls="pane-export" data-tab="export" aria-selected="false">Export</button>
-    <i class="ul" id="tabUl"></i>
+    <button role="tab" id="tab-inspect" aria-controls="pane-inspect" data-tab="inspect" aria-selected="true"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></svg><span>Inspect</span></button>
+    <button role="tab" id="tab-look" aria-controls="pane-look" data-tab="look" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M200.77,53.89A103.27,103.27,0,0,0,128,24h-1.07A104,104,0,0,0,24,128c0,43,26.58,79.06,69.36,94.17A32,32,0,0,0,136,192a16,16,0,0,1,16-16h46.21a31.81,31.81,0,0,0,31.2-24.88,104.43,104.43,0,0,0,2.59-24A103.28,103.28,0,0,0,200.77,53.89Zm13,93.71A15.89,15.89,0,0,1,198.21,160H152a32,32,0,0,0-32,32,16,16,0,0,1-21.31,15.07C62.49,194.3,40,164,40,128a88,88,0,0,1,87.09-88h.9a88.35,88.35,0,0,1,88,87.25A88.86,88.86,0,0,1,213.81,147.6ZM140,76a12,12,0,1,1-12-12A12,12,0,0,1,140,76ZM96,100A12,12,0,1,1,84,88,12,12,0,0,1,96,100Zm0,56a12,12,0,1,1-12-12A12,12,0,0,1,96,156Zm88-56a12,12,0,1,1-12-12A12,12,0,0,1,184,100Z"/></svg><span>Look</span></button>
+    <button role="tab" id="tab-text" aria-controls="pane-text" data-tab="text" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M208,56V88a8,8,0,0,1-16,0V64H136V192h24a8,8,0,0,1,0,16H96a8,8,0,0,1,0-16h24V64H64V88a8,8,0,0,1-16,0V56a8,8,0,0,1,8-8H200A8,8,0,0,1,208,56Z"/></svg><span>Text</span></button>
+    <button role="tab" id="tab-meta" aria-controls="pane-meta" data-tab="meta" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M243.31,136,144,36.69A15.86,15.86,0,0,0,132.69,32H40a8,8,0,0,0-8,8v92.69A15.86,15.86,0,0,0,36.69,144L136,243.31a16,16,0,0,0,22.63,0l84.68-84.68a16,16,0,0,0,0-22.63Zm-96,96L48,132.69V48h84.69L232,147.31ZM96,84A12,12,0,1,1,84,72,12,12,0,0,1,96,84Z"/></svg><span>Meta</span></button>
+    <button role="tab" id="tab-beat" aria-controls="pane-beat" data-tab="beat" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M187.14,114.84l26.78-29.46a8,8,0,0,0-11.84-10.76l-20.55,22.6-17.2-54.07A15.94,15.94,0,0,0,149.08,32H106.91A15.94,15.94,0,0,0,91.66,43.15l-50.91,160A16,16,0,0,0,56,224H200a16,16,0,0,0,15.25-20.85ZM184.72,160H146.08l28.62-31.48ZM106.91,48h42.17l20,62.9L124.46,160H71.27ZM56,208l10.18-32H189.81L200,208Z"/></svg><span>Beat</span></button>
+    <button role="tab" id="tab-export" aria-controls="pane-export" data-tab="export" aria-selected="false"><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M216,112v96a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V112A16,16,0,0,1,56,96H80a8,8,0,0,1,0,16H56v96H200V112H176a8,8,0,0,1,0-16h24A16,16,0,0,1,216,112ZM93.66,69.66,120,43.31V136a8,8,0,0,0,16,0V43.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,69.66Z"/></svg><span>Export</span></button>
+    <button role="tab" id="tab-daw" aria-controls="pane-daw" data-tab="daw" aria-selected="false" hidden><svg class="ic" width="18" height="18" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M237.66,66.34a8,8,0,0,0-11.32,0L192,100.69,155.31,64l34.35-34.34a8,8,0,1,0-11.32-11.32L144,52.69,117.66,26.34a8,8,0,0,0-11.32,11.32L112.69,44l-53,53a40,40,0,0,0,0,56.57l15.71,15.71L26.34,218.34a8,8,0,0,0,11.32,11.32l49.09-49.09,15.71,15.71a40,40,0,0,0,56.57,0l53-53,6.34,6.35a8,8,0,0,0,11.32-11.32L203.31,112l34.35-34.34A8,8,0,0,0,237.66,66.34ZM147.72,185a24,24,0,0,1-33.95,0L71,142.23a24,24,0,0,1,0-33.95l53-53L200.69,132Z"/></svg><span>DAW</span></button><i class="ul" id="tabUl"></i>
   </div>
   <div class="pane" role="tabpanel" id="pane-inspect" aria-labelledby="tab-inspect" data-pane="inspect">
     <div class="quick-h" id="quickH"><b>Quick setup</b><span class="hint">the main settings by task · always here</span></div>
@@ -204,7 +201,7 @@ body{background:var(--bg);color:var(--fg)}
     </details>
   </div>
   <div class="pane" role="tabpanel" id="pane-look" aria-labelledby="tab-look" data-pane="look" hidden>
-    <div class="group"><div class="group-h"><span class="lbl">Look preset</span><span class="hint">all built on the player · switch any time, your edits stay</span></div><div class="lookgrid" id="lookGrid"></div></div>
+    <div class="group"><div class="group-h"><span class="lbl">Look preset</span><span class="hint">Your edits stay when you switch</span></div><div class="lookgrid" id="lookGrid"></div></div>
     <div class="group"><div class="lbl">Stage</div><div class="stagegrid" id="stageGrid"></div><p class="hint">A stage is a condition, not a recolour: camera, swing, tape and residue change with it.</p></div>
     <div class="group"><div class="group-h"><span class="lbl">Shot order</span><span class="hint">drag to reorder (or Alt-drag a camera clip onto another in the timeline) · times stay, windows move</span></div><div id="shotList"></div></div>
     <div class="group"><div class="group-h"><span class="lbl">Cue sheet preset</span><button class="btn small" id="regenBtn">Rebuild from analysis</button></div><div class="presets" id="presetList"></div>
@@ -238,12 +235,6 @@ body{background:var(--bg);color:var(--fg)}
     <div class="group"><div class="lbl">Analysis</div><dl class="kv" id="anaKv"></dl></div>
   </div>
   <div class="pane" role="tabpanel" id="pane-export" aria-labelledby="tab-export" data-pane="export" hidden>
-    <div class="group queue">
-      <div class="group-h"><span class="lbl">Export queue</span><span class="inrow"><button class="btn small primary" id="qRun">Run queue</button><button class="btn small" id="qCancel" hidden>Cancel</button><button class="btn small" id="qClear">Clear</button></span></div>
-      <div class="inrow" id="qPresets" role="group" aria-label="Add a delivery preset"></div>
-      <div class="field"><label class="lbl" for="qTpl">File name template <span class="hint">{title} {preset} {aspect} {len} {look} {stage} {bpm} {key} {date} {time} {n}</span></label><input class="inp mono small" id="qTpl" spellcheck="false"></div>
-      <ul class="q-list" id="qList" aria-live="polite"></ul>
-    </div>
     <div class="group">
       <div class="group-h"><span class="lbl" id="exLenLbl">Length</span><span class="hint" id="exLenInfo"></span></div>
       <div class="seg full" id="exLen" role="group" aria-labelledby="exLenLbl"><button data-len="30" aria-pressed="false">30 s</button><button data-len="60" aria-pressed="false">1 min</button><button data-len="full" aria-pressed="false">Full beat</button></div>
@@ -263,7 +254,7 @@ body{background:var(--bg);color:var(--fg)}
       <div class="inrow"><span class="lbl w70">Loudness</span><div class="seg" id="exLufs"><button data-v="-14">−14 LUFS</button><button data-v="-12">−12</button><button data-v="off">off</button></div></div>
       <label class="tog"><span class="sw"><input type="checkbox" role="switch" id="exLoop"><i aria-hidden="true"></i></span> Loop-safe audio (1-beat crossfade into bar 1)</label>
       <label class="tog"><span class="sw"><input type="checkbox" role="switch" id="exDraft"><i aria-hidden="true"></i></span> Draft (720p, fast)</label>
-      <div class="exfoot inrow"><button class="btn" id="reviewBtn">Review</button><button class="btn primary" id="exBtn">Export MP4</button><button class="btn" id="exCancel" hidden>Cancel</button><button class="btn small" id="cueSave">Cue sheet .json</button></div>
+      <div class="inrow"><button class="btn small" id="cueSave">Save cue sheet .json</button></div>
       <div class="prog"><i id="exProg"></i></div>
       <div class="hint mono" id="exRate" aria-live="polite"></div>
       <div class="status" id="exStatus">Frame-exact offline render (WebCodecs) from the cue sheet. Falls back to real-time recording if the browser cannot encode.</div>
@@ -283,6 +274,12 @@ body{background:var(--bg);color:var(--fg)}
       <div class="inrow"><label class="btn small" for="vtFile">Upload tag audio</label><input type="file" id="vtFile" accept="audio/*" hidden><span class="hint" id="vtInfo">none loaded</span></div>
       <div class="ctl"><label class="lbl" for="vtEvery">Repeat every</label><input type="range" id="vtEvery" min="10" max="40" step="1"><output for="vtEvery"></output></div>
     </div>
+    <div class="group queue">
+      <div class="group-h"><span class="lbl">Export queue</span><span class="inrow"><button class="btn small" id="qRun">Run queue</button><button class="btn small" id="qCancel" hidden>Cancel</button><button class="btn small" id="qClear">Clear</button></span></div>
+      <div class="inrow" id="qPresets" role="group" aria-label="Add a delivery preset"></div>
+      <div class="field"><label class="lbl" for="qTpl">File name template <span class="hint">{title} {preset} {aspect} {len} {look} {stage} {bpm} {key} {date} {time} {n}</span></label><input class="inp mono small" id="qTpl" spellcheck="false"></div>
+      <ul class="q-list" id="qList" aria-live="polite"></ul>
+    </div>
     <div class="group">
       <div class="group-h"><span class="lbl">Batch</span><button class="btn small" id="batchBtn">Export batch</button></div>
       <div class="checks" id="batchTpl"></div>
@@ -291,18 +288,27 @@ body{background:var(--bg);color:var(--fg)}
     </div>
     <div class="results" id="results"></div>
   </div>
+  <div class="pane" id="pane-daw" role="tabpanel" aria-labelledby="tab-daw" data-pane="daw" hidden></div>
+  <div class="exfoot"><button class="btn" id="reviewBtn">Review</button><button class="btn primary" id="exBtn">Export MP4</button><button class="btn" id="exCancel" hidden>Cancel</button></div>
  </aside>
  <section class="dock" id="dock" aria-label="Timeline">
   <div class="dock-grip" id="dockGrip" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline" tabindex="0"></div>
-  <div class="song"><div id="wave"></div>
-    <div class="songbar"><span class="lbl">Section</span><button class="btn tiny" data-len="15">15 s</button><button class="btn tiny" data-len="30">30 s</button><button class="btn tiny" data-len="60">60 s</button><button class="btn tiny" data-len="full">Full</button><span class="hint" id="lgCounts"></span></div></div>
+  <div class="song"><div id="wave"></div><span class="hint" id="lgCounts" hidden></span></div>
   <div class="cuebar" role="toolbar" aria-label="Timeline tools">
-    <div class="inrow"><button class="ib sm" id="undoBtn" aria-label="Undo" title="Undo (Cmd/Ctrl+Z)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2L1 5l3 3M1 5h8a4 4 0 010 8H5"/></svg></button><button class="ib sm" id="redoBtn" aria-label="Redo" title="Redo (Shift+Cmd/Ctrl+Z)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2l3 3-3 3M13 5H5a4 4 0 000 8h4"/></svg></button>
-      <span class="sep"></span><span class="lbl">Snap</span><div class="seg" id="snapSeg"><button data-s="bar">Bar</button><button data-s="beat">Beat</button><button data-s="1/8">1/8</button><button data-s="1/16">1/16</button><button data-s="off">Off</button></div><button class="ib sm" id="magnetBtn" aria-pressed="true" aria-label="Magnet: snap to markers, keys and the playhead (N)" title="Magnet: snap to markers, keys, playhead (N · Alt while dragging: off)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 2v5a4 4 0 008 0V2M3 4.5h2.5M8.5 4.5H11"/></svg></button></div>
-    <div class="inrow"><button class="btn small" id="addTrackBtn" aria-label="Add track">+ Track</button><select class="inp mono small" id="presetSel" aria-label="Cue sheet preset"></select>
-      <button class="btn small" id="cueImport">Import</button><input type="file" id="cueFile" accept=".json,application/json" hidden><button class="btn small" id="cueExport">Export</button>
-      <span class="sep"></span><button class="ib sm wide" id="ripInBtn" aria-label="Insert a bar at the playhead (R)" title="Ripple: insert a bar at the playhead (R)">+bar</button><button class="ib sm wide" id="ripOutBtn" aria-label="Delete the bar at the playhead (Shift+R)" title="Ripple: delete the bar at the playhead (Shift+R)">−bar</button><button class="ib sm wide" id="graphBtn" aria-pressed="false" aria-label="Graph editor for the focused number lane (E)" title="Graph editor: the focused number lane (E)">Graph</button><button class="ib sm wide" id="compactBtn" aria-pressed="false" aria-label="Compact lanes" title="Compact lanes (fit every lane)">Compact</button>
-      <span class="sep"></span><button class="ib sm" id="zoomOut" aria-label="Zoom out (−)">−</button><button class="ib sm" id="zoomFit" aria-label="Fit the video">Fit</button><button class="ib sm" id="zoomIn" aria-label="Zoom in (+)">+</button><button class="ib sm" id="lanesBtn" aria-pressed="false" aria-label="Collapse lanes">≡</button><button class="ib sm wide" id="thumbsBtn" aria-pressed="true" aria-label="Filmstrip along the ruler" title="Filmstrip: frames of the film along the timeline">Film</button></div>
+    <div class="inrow"><button class="ib sm" id="undoBtn" aria-label="Undo" title="Undo (Cmd/Ctrl+Z)"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,128a96,96,0,0,1-94.71,96H128A95.38,95.38,0,0,1,62.1,197.8a8,8,0,0,1,11-11.63A80,80,0,1,0,71.43,71.39a3.07,3.07,0,0,1-.26.25L44.59,96H72a8,8,0,0,1,0,16H24a8,8,0,0,1-8-8V56a8,8,0,0,1,16,0V85.8L60.25,60A96,96,0,0,1,224,128Z"/></svg></button><button class="ib sm" id="redoBtn" aria-label="Redo" title="Redo (Shift+Cmd/Ctrl+Z)"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></svg></button>
+      <span class="sep"></span><button class="btn small" id="addTrackBtn" aria-label="Add track"><svg class="ic" width="14" height="14" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></svg>Track</button>
+      <span class="sep"></span><button class="ib sm" id="magnetBtn" aria-pressed="true" aria-label="Magnet: snap to markers, keys and the playhead (N)" title="Magnet: snap to markers, keys, playhead (N · Alt while dragging: off)"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M207,50.25A87.46,87.46,0,0,0,144.6,24h-.33A87.48,87.48,0,0,0,82,49.81L20.61,112a16,16,0,0,0,.06,22.56l28.66,28.66a15.92,15.92,0,0,0,11.32,4.69h.09a16,16,0,0,0,11.36-4.82L133,100.69a16.08,16.08,0,0,1,22.41-.21,15.6,15.6,0,0,1,4.73,11.19,16.89,16.89,0,0,1-4.85,12L93,183.88a16,16,0,0,0-.17,22.79l28.66,28.66a16.06,16.06,0,0,0,22.52.12L205.81,175C240.26,140.5,240.79,84.56,207,50.25ZM60.65,151.89,32,123.24,55.8,99.12l28.52,28.52ZM132.79,224l-28.68-28.65,24.38-23.57L157,200.32Zm61.76-60.44-26.11,25.54L140,160.68l26.44-25.57.1-.09a33,33,0,0,0,9.57-23.5A31.44,31.44,0,0,0,166.47,89a32.2,32.2,0,0,0-44.9.5L95.49,116.18,67,87.74,93.35,61.09A71.51,71.51,0,0,1,144.27,40h.27a71.55,71.55,0,0,1,51.05,21.48C223.25,89.55,222.75,135.38,194.55,163.58Z"/></svg></button><div class="seg" id="snapSeg"><button data-s="bar">Bar</button><button data-s="beat">Beat</button><button data-s="1/8">1/8</button><button data-s="1/16">1/16</button><button data-s="off">Off</button></div></div>
+    <div class="inrow"><button class="btn small" id="graphBtn" aria-pressed="false" aria-label="Graph editor for the focused number lane (E)" title="Graph editor: the focused number lane (E)">Graph</button>
+      <span class="menuwrap"><button class="btn small" data-menu="tlMenu" aria-haspopup="true" aria-expanded="false" aria-controls="tlMenu">Timeline<svg class="ic" width="12" height="12" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg></button>
+        <div class="pop menu" id="tlMenu" hidden role="group" aria-label="Timeline options">
+          <div class="menu-h">Cue sheet</div>
+          <div class="menu-r"><span>Preset</span><select class="inp small" id="presetSel" aria-label="Cue sheet preset"></select></div>
+          <button class="mi" id="cueImport">Import cue sheet</button><input type="file" id="cueFile" accept=".json,application/json" hidden><button class="mi" id="cueExport">Save cue sheet</button>
+          <div class="menu-h">Bars</div>
+          <button class="mi" id="ripInBtn" aria-label="Insert a bar at the playhead (R)" title="Ripple: insert a bar at the playhead (R)">Insert a bar at the playhead</button><button class="mi" id="ripOutBtn" aria-label="Delete the bar at the playhead (Shift+R)" title="Ripple: delete the bar at the playhead (Shift+R)">Delete the bar at the playhead</button>
+          <div class="menu-h">Show</div>
+          <button class="mi" id="thumbsBtn" aria-pressed="true" aria-label="Filmstrip along the ruler" title="Filmstrip: frames of the film along the timeline">Filmstrip</button><button class="mi" id="compactBtn" aria-pressed="false" aria-label="Compact lanes" title="Compact lanes (fit every lane)">Compact lanes</button><button class="mi" id="lanesBtn" aria-pressed="false" aria-label="Collapse lanes">One lane</button></div></span>
+      <span class="sep"></span><button class="ib sm" id="zoomOut" aria-label="Zoom out (−)"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128Z"/></svg></button><button class="ib sm" id="zoomFit" aria-label="Fit the video">Fit</button><button class="ib sm" id="zoomIn" aria-label="Zoom in (+)"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></svg></button></div>
   </div>
   <div class="thumbs" id="thumbs" title="Filmstrip: click to jump"><canvas id="thumbCv" aria-hidden="true"></canvas></div>
   <div class="cuewrap"><canvas id="cueCv" tabindex="0" role="application" aria-label="Cue timeline. Space play, J K L shuttle, I O loop, S split, Delete, arrows nudge, brackets previous and next key, M marker, Q quantise, B interpolation, G lane height, E graph, Z zoom to selection, R ripple a bar, Cmd+Z undo, plus and minus zoom."></canvas></div>

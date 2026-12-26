@@ -22,6 +22,7 @@ const MIDI_RING: usize = 1024;
 
 use crate::analysis::Bus;
 use crate::capture::Capture;
+use crate::store;
 
 /// Audio-thread to server-thread state. Lock-free; f32/f64 travel as bits in atomics.
 pub struct Shared {
@@ -334,6 +335,14 @@ fn origin_ok(origin: &str) -> bool {
     std::env::var("U2C_DAW_ORIGINS").map(|v| v.split(',').any(|o| o.trim() == origin)).unwrap_or(false)
 }
 
+/// The page this plugin serves (or a developer's `U2C_DAW_ORIGINS`), not just any page on this computer.
+fn own_origin(origin: &str) -> bool {
+    let port = servers().http_port;
+    origin == format!("http://127.0.0.1:{port}")
+        || origin == format!("http://localhost:{port}")
+        || std::env::var("U2C_DAW_ORIGINS").map(|v| v.split(',').any(|o| o.trim() == origin)).unwrap_or(false)
+}
+
 /// Folder for saved recordings (the webview cannot download files itself): ~/Movies/U2C Studio (macOS), ~/Videos/U2C Studio.
 fn out_dir() -> std::path::PathBuf {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
@@ -353,7 +362,7 @@ fn recordings_json() -> String {
     serde_json::json!({"t": "recordings", "list": list}).to_string()
 }
 
-fn safe_name(n: &str) -> String {
+pub fn safe_name(n: &str) -> String {
     let n: String = n.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).take(80).collect();
     if n.is_empty() || n.starts_with('.') { "u2c-recording.webm".into() } else { n }
 }
@@ -369,8 +378,11 @@ impl Drop for CapGuard {
 }
 
 fn client(stream: TcpStream, sh: Arc<Shared>, cap: Arc<Capture>) -> Result<(), Box<dyn std::error::Error>> {
+    let mut own_page = false;   // the store messages are only for the page we serve ourselves
     let mut ws = tungstenite::accept_hdr(stream, |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        match req.headers().get("origin").and_then(|v| v.to_str().ok()) {
+        let origin = req.headers().get("origin").and_then(|v| v.to_str().ok());
+        own_page = origin.is_some_and(own_origin);
+        match origin {
             Some(o) if !origin_ok(o) => Err(ErrorResponse::new(Some("origin not allowed".into()))),
             _ => Ok(resp),
         }
@@ -385,7 +397,15 @@ fn client(stream: TcpStream, sh: Arc<Shared>, cap: Arc<Capture>) -> Result<(), B
     let mut bus_cursor = sh.bus.head();
     let mut is_send = false;   // a U2C Send plugin talking to us: it only gets what it sends, no transport / event stream
     let mut save: Option<(std::fs::File, std::path::PathBuf)> = None;
+    let mut bounce: Option<store::Bounce> = None;   // a beat on its way from the page to the store
+    let mut store_seq: Option<u64> = None;          // set once the page has said hello to the store
     loop {
+        if let Some(seen) = store_seq {
+            if let Some((seq, j)) = store::json_if_newer(seen) {
+                store_seq = Some(seq);
+                ws.send(Message::Text(j))?;
+            }
+        }
         if !is_send && last.elapsed() >= Duration::from_millis(16) {
             last = Instant::now();
             ws.send(Message::Text(sh.transport_json()))?;
@@ -483,7 +503,22 @@ fn client(stream: TcpStream, sh: Arc<Shared>, cap: Arc<Capture>) -> Result<(), B
                     "recordings" => {
                         ws.send(Message::Text(recordings_json().into()))?;
                     }
+                    k if k.starts_with("store_") && own_page => match k {
+                        "store_hello" => store_seq = Some(0),
+                        "store_file_begin" => bounce = if save.is_some() { None } else { store::Bounce::begin(v["name"].as_str().unwrap_or("")) },
+                        "store_file_end" => {
+                            if let Some(b) = bounce.take() {
+                                store::send_beat(b, &v);
+                            }
+                        }
+                        "store_send_video" => {
+                            let p = out_dir().join(safe_name(v["name"].as_str().unwrap_or("")));
+                            store::send_video(p, &v);
+                        }
+                        _ => store::command(k),
+                    },
                     "save_begin" => {
+                        bounce = None;   // binary messages belong to one file at a time
                         let dir = out_dir();
                         let _ = std::fs::create_dir_all(&dir);
                         let path = dir.join(safe_name(v["name"].as_str().unwrap_or("")));
@@ -504,7 +539,9 @@ fn client(stream: TcpStream, sh: Arc<Shared>, cap: Arc<Capture>) -> Result<(), B
                 }
             }
             Ok(Message::Binary(b)) => {
-                if let Some((f, _)) = save.as_mut() {
+                if let Some(f) = bounce.as_mut() {
+                    f.write(&b);
+                } else if let Some((f, _)) = save.as_mut() {
                     let _ = f.write_all(&b);
                 }
             }
@@ -603,6 +640,11 @@ mod tests {
     fn worker_streams_meters_over_the_websocket() {
         let _g = AUDIO.lock().unwrap_or_else(|e| e.into_inner());
         let s = servers();
+        // The tests share one server. Stop the transport first, so the start below resets the meters and the audio of an earlier test
+        // cannot leak into the first frame.
+        s.shared.begin_block(Some(0.0), false, 1000);
+        for _ in 0..1000 { s.shared.push(0.0, 0.0); }
+        std::thread::sleep(Duration::from_millis(200));
         let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{}", s.ws_port)).unwrap();
         if let tungstenite::stream::MaybeTlsStream::Plain(st) = ws.get_ref() { st.set_read_timeout(Some(Duration::from_secs(10))).ok(); }
         let sr = s.shared.sr.load(Relaxed) as f32;

@@ -7,6 +7,9 @@
 // text {t:"sends", list:[{id, name, rms, peak, bands[8], kick, snare, hat, pos (host sample or null), beats, rx}]}: the connected U2C Send plugins (one per DAW track),
 // republished ~30 per second, stale ones dropped after 1.5 s; each is assigned a visual target in the panel (off / pulses / shake / glow);
 // text {t:"midi", on, ch, note, vel (0..1), pos (ring index, like hits), host (host sample position or null), beats}: note on / off from the plugin's MIDI input;
+// store (only for the page the plugin serves): client {t:"store_hello" | "store_connect" | "store_cancel" | "store_open" | "store_signout"},
+// {t:"store_file_begin", name} + binary chunks + {t:"store_file_end", title, bpm, key, scale, replace}, {t:"store_send_video", name, track, aspect, length};
+// text {t:"store", state:"out"|"code"|"in", code, url, name, msg, error, pct, tracks, track} whenever it changes. The sign-in itself never reaches the page;
 // client {t:"cap", on, fps, w} -> binary "JPG0"+jpeg frames of the DAW window; client {t:"save_begin", name} + binary chunks + {t:"save_end"}.
 // Clock: while the host PLAYS, the app follows the host PPQ, interpolated every animation frame from the last transport message.
 // While it is STOPPED the app runs its own clock (intro, sphere pick, scrub: exactly as in the web app).
@@ -19,6 +22,11 @@ import { ref as REF, refUpdate, importReferences, initReferences, addShow, remov
 import { live as liveState, addHit, addMidi, releaseNotes, updateSends, SEND_TARGETS } from '../v8/livefx.js';
 const LIVE_BARS = 4;
 const OCT6 = Array.from({ length: 61 }, (_, i) => 1000 * 2 ** ((i - 34) / 6));
+const CHUNK = 1 << 20;
+// how long each recording is (the plugin only lists names): the store asks for it
+const lengths = () => { try { return JSON.parse(localStorage.getItem('u2c.daw.lengths') || '{}') || {}; } catch (_) { return {}; } };
+const lengthOf = (name) => lengths()[name] || 0;
+const keepLength = (name, s) => { try { const all = Object.entries({ ...lengths(), [name]: Math.round(s * 10) / 10 }).slice(-30); localStorage.setItem('u2c.daw.lengths', JSON.stringify(Object.fromEntries(all))); } catch (_) {} };
 const tagOf = (buf) => String.fromCharCode(...new Uint8Array(buf, 0, 4));
 
 export async function initDaw(app) {
@@ -159,7 +167,7 @@ export async function initDaw(app) {
     busy = true; try { const o = ui.layerVals(); A().setProp('video.on', true); A().setProp('video.opacity', o.op); A().setProp('video.blend', o.bl); A().setProp('video.target', o.tg); } catch (_) {} finally { busy = false; } }); }
   function connect() {
     ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { st.connected = true; retry = 0; ui.update(st); send({ t: 'recordings' }); if (!st.layerAsked) { st.layerAsked = true; let seen = false; try { seen = localStorage.getItem('u2c.daw.layer') === '1'; localStorage.setItem('u2c.daw.layer', '1'); } catch (_) {} const plug = !!document.querySelector('meta[name=u2c-daw-ws]');
+    ws.onopen = () => { st.connected = true; retry = 0; ui.update(st); send({ t: 'recordings' }); send({ t: 'store_hello' }); if (!st.layerAsked) { st.layerAsked = true; let seen = false; try { seen = localStorage.getItem('u2c.daw.layer') === '1'; localStorage.setItem('u2c.daw.layer', '1'); } catch (_) {} const plug = !!document.querySelector('meta[name=u2c-daw-ws]');
       if (!seen) { let stable = 0; const iv = setInterval(() => { if (st.cap) clearInterval(iv); else if (trk() && app.cues && st.host && (!st.host.bpm || Math.abs(trk().bpm - st.host.bpm) < 0.05) && ++stable >= 5) { clearInterval(iv); if (plug) { if (!st.carded) applyPlan({ presentation: 'reader', camera: false, follow: true, start: 'none' }); } else { try { setCap(true); ui.setLayerShown(true); } catch (_) {} } } else if (!trk() || !st.host) stable = 0; }, 400); } } if (st.cap) send({ t: 'cap', on: true, ...capParams() }); send({ t: 'windows' }); try { const w = +localStorage.getItem('u2c.daw.win'); if (w) send({ t: 'pick_window', id: w }); } catch (_) {} };
     ws.onclose = () => { st.connected = false; ui.update(st); release(); setTimeout(connect, Math.min(5000, 500 * ++retry)); };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };
@@ -173,7 +181,8 @@ export async function initDaw(app) {
         else if (m.t === 'windows') ui.setWindows(m.list || []);
         else if (m.t === 'cap_status') { st.capMsg = m.msg; if (m.msg !== 'ok') ui.msg('DAW image: ' + m.msg.replace(/^(permission|error): /, '')); }
         else if (m.t === 'saved') { if (saveDone) saveDone(m.path); }
-        else if (m.t === 'recordings') ui.setRecs(m.list || []); }
+        else if (m.t === 'recordings') ui.setRecs(m.list || []);
+        else if (m.t === 'store') ui.setStore(m); }
       else if (e.data.byteLength > 4) { const tg = tagOf(e.data); if (tg === 'JPG0') capFrame(e.data); else if (tg === 'PCM0') onPcm(e.data); }
     };
   }
@@ -249,17 +258,18 @@ export async function initDaw(app) {
     };
     const stream = new MediaStream([...off.stream.getVideoTracks(), ...dest.stream.getAudioTracks()]), mime = pickMime();
     const mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: spec.mbps * 1e6, audioBitsPerSecond: 256e3 } : { videoBitsPerSecond: spec.mbps * 1e6 }), chunks = [];
+    let t0 = performance.now();
     mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     mr.onstop = async () => {
-      document.body.classList.remove('u2c-clean'); ac.close(); off.stop(); const fin = st.rec ? st.rec.fps : 0; st.rec = null; ui.update(st);
+      document.body.classList.remove('u2c-clean'); ac.close(); off.stop(); const fin = st.rec ? st.rec.fps : 0, secs = (performance.now() - t0) / 1000; st.rec = null; ui.update(st);
       const type = mr.mimeType || 'video/webm', blob = new Blob(chunks, { type }), ext = /mp4/.test(type) ? 'mp4' : 'webm', name = `u2c-daw-${spec.W}x${spec.H}-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`;
       if (ws && ws.readyState === 1) {   // the plugin writes the file (a webview cannot download): ~/Movies/U2C Studio
         send({ t: 'save_begin', name }); const CH = 1 << 20; for (let i = 0; i < blob.size; i += CH) ws.send(await blob.slice(i, i + CH).arrayBuffer());
         const p = await new Promise((res) => { saveDone = res; send({ t: 'save_end' }); setTimeout(() => res(null), 15000); }); saveDone = null;
-        if (p) { ui.msg(`Saved ${spec.W}x${spec.H} ${fin ? fin.toFixed(0) + ' fps ' : ''}${p}`); ui.setRecs(st.recs || [], name); return; } }
+        if (p) { keepLength(name, secs); ui.msg(`Saved ${spec.W}x${spec.H} ${fin ? fin.toFixed(0) + ' fps ' : ''}${p}`); ui.setRecs(st.recs || [], name); return; } }
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); ui.msg('Saved ' + name);
     };
-    document.body.classList.add('u2c-clean'); st.rec = { mr, onPcm: onPcm2, spec, fps: 0 }; mr.start(1000); ui.update(st); ui.msg(`Recording ${spec.W}x${spec.H} at ${spec.fps} fps with the master audio. Press play in the DAW.`);
+    document.body.classList.add('u2c-clean'); st.rec = { mr, onPcm: onPcm2, spec, fps: 0 }; mr.start(1000); t0 = performance.now(); ui.update(st); ui.msg(`Recording ${spec.W}x${spec.H} at ${spec.fps} fps with the master audio. Press play in the DAW.`);
   }
   const stopRecord = () => { if (st.rec && st.rec.mr.state !== 'inactive') st.rec.mr.stop(); };
 
@@ -291,6 +301,25 @@ export async function initDaw(app) {
   { let sv = null; try { sv = JSON.parse(localStorage.getItem('u2c.live.setup') || 'null'); } catch (_) {} st.reader = !!sv && sv.presentation === 'reader'; }
   { let seen = true; try { seen = localStorage.getItem('u2c.live.setup') != null; } catch (_) {} if (!seen && document.querySelector('meta[name=u2c-daw-ws]')) setTimeout(() => ui.onLiveSetup(), 600); }
   ui.onNudge = (d) => { st.lat += d; ui.setLat(st.lat); };
+  // ---- Store: the plugin signs in and uploads; the page only hands it the file. Nothing is sent without a press.
+  ui.onStore = (t) => send({ t });
+  ui.onStoreSend = async (file, info) => {
+    if (st.rec) { ui.storeNote('Stop the recording first.'); return; }
+    const sock = ws; if (!sock || sock.readyState !== 1) { ui.storeNote('The plugin is not connected.'); return; }
+    ui.storeReading(true);
+    try {
+      send({ t: 'store_file_begin', name: file.name });
+      for (let i = 0; i < file.size; i += CHUNK) {
+        const b = await file.slice(i, i + CHUNK).arrayBuffer();
+        while (sock.readyState === 1 && sock.bufferedAmount > 8 * CHUNK) await new Promise((r) => setTimeout(r, 20));
+        if (sock.readyState !== 1) throw new Error('the connection to the plugin was lost');
+        sock.send(b);
+      }
+      const k = /^([A-G][#b]?) (maj|min)$/.exec(info.key || '');
+      send({ t: 'store_file_end', title: info.title, bpm: st.host && st.host.bpm ? Math.round(st.host.bpm * 1000) / 1000 : null, key: k ? k[1] : null, scale: k ? (k[2] === 'maj' ? 'major' : 'minor') : null, replace: info.replace || null });
+    } catch (e) { ui.storeNote('Could not send the file: ' + (e && e.message || e)); } finally { ui.storeReading(false); }
+  };
+  ui.onStoreVideo = (name, track) => { const wh = /(\d+)x(\d+)/.exec(name); send({ t: 'store_send_video', name, track, aspect: wh && +wh[1] > +wh[2] ? '16:9' : '9:16', length: lengthOf(name) }); };
   ui.onReveal = (name) => send({ t: 'reveal', name });
   ui.onRq = (q, f) => { st.rq = q; st.rfps = f; };
   ui.onBrowser = () => { send({ t: 'open_browser' }); ui.msg('Opened U2C Studio in your browser.'); };
@@ -304,37 +333,65 @@ function mountUi(st) {
   let big = null;
   if (lab) { big = document.createElement('button'); big.className = 'btn primary'; big.id = 'liveBtn'; big.textContent = 'Receive audio from: Master'; lab.after(big); lab.hidden = true; if (hint) hint.textContent = 'U2C Studio sits on your master: press play in the DAW and every visual follows it live.'; }
   const el = document.createElement('div'); el.id = 'u2cDaw';
-  el.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:99999;font:12px/1.3 ui-monospace,monospace;background:#111d;color:#eee;border:1px solid #555;border-radius:8px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;max-width:min(560px,92vw);backdrop-filter:blur(6px)';
-  el.innerHTML = '<style>#u2cDaw{font-size:13px!important;max-width:min(720px,94vw)!important;max-height:78vh;overflow:auto}#u2cDaw select,#u2cDaw input[type=number],#u2cDaw input:not([type]){background:#262626;color:#eee;border:1px solid #666;border-radius:4px;padding:3px 5px;font:inherit}#u2cDaw button{background:#2c2c2c;color:#eee;border:1px solid #777;border-radius:5px;padding:4px 10px;font:inherit}#u2cDaw button:hover{background:#3a3a3a}#u2cDaw .g{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;border-top:1px solid #444;padding-top:6px}#u2cDaw.hid{opacity:0;pointer-events:none}#u2cDaw{transition:opacity .25s}#u2cDaw.pill{max-width:none!important;padding:4px 8px!important}#u2cDaw.pill>.g:not(.top),#u2cDaw.pill>span[data-m],#u2cDaw.pill .top>:not([data-chev]):not([data-mode]){display:none!important}.u2c-clean #u2cMpc,.u2c-clean #u2cLayerPreview{display:none!important}#u2cDaw .g>h4{flex-basis:100%;margin:0;font:600 11px/1 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;opacity:.65}</style>' +
-    '<div class="g top" style="border:0;padding:0"><button data-chev title="Collapse to a pill (H hides the panel)">▾</button><b data-mode style="letter-spacing:.06em"></b><span data-s>DAW: connecting</span><button data-lp title="Layer preview: a small panel with each layer on its own">Layers</button><button data-pv title="Play the current setup, intro included, without the DAW (click or Esc to stop)">Preview</button><button data-lc title="Presentation, motion and start">Live setup</button></div>' +
-    '<div class="g"><h4>Source</h4><label title="Follow the DAW transport while it plays"><input type="checkbox" data-f checked> follow</label><button data-l>Master live</button><label title="The key shown on screen. Auto detects it from the session; pick one to keep it.">key <select data-key><option value="">auto</option>'+['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].flatMap((k) => [k + ' maj', k + ' min']).map((k) => `<option>${k}</option>`).join('')+'</select> <span data-kc style="opacity:.7"></span></label><canvas data-fl width="150" height="22" title="Master peak / RMS / held peak (FL mixer style)" style="width:150px;height:22px"></canvas>' +
-    '<span data-sends style="flex-basis:100%;display:none"></span></div>' +
-    '<div class="g"><h4>Picture</h4><label title="Show the DAW window as a layer (also + Layer, DAW window)"><input type="checkbox" data-c> DAW image</label><select data-vt title="Where the DAW window goes"><option value="hero">hero card</option><option value="full">full background</option><option value="pip">corner picture</option></select>' +
-    '<label>opacity <input type="range" data-o min="0" max="100" value="60" style="width:80px;vertical-align:middle"></label><select data-b><option>normal</option><option>screen</option><option>multiply</option></select><select data-w title="Which window to show" style="max-width:180px"><option value="0">window: DAW (auto)</option></select><button data-wr title="Refresh the window list">↻</button>' +
-    '<span data-hits style="flex-basis:100%">hits: ' + ['kick', 'snare', 'hat'].map((k) => `<label><input type="checkbox" data-hk="${k}" checked> ${k}</label> <input type="range" data-ha="${k}" min="0" max="200" value="100" style="width:60px;vertical-align:middle" title="${k} amount">`).join(' ') + '</span>' +
-    '<span data-midi style="flex-basis:100%">midi: <label><input type="checkbox" data-mk checked> layer</label> <select data-ms><option>roll</option><option>pads</option></select> <label>opacity <input type="range" data-mo min="0" max="100" value="85" style="width:60px;vertical-align:middle"></label> <label>pulse <select data-mp><option>off</option><option>kick</option><option>snare</option><option>hat</option></select></label></span>' +
-    '<span data-ref style="flex-basis:100%">reference: <label class="btn" style="cursor:pointer;text-decoration:underline">import<input type="file" data-rf accept=".txt,.json,application/json,text/plain" hidden></label> <select data-rg style="max-width:160px"><option value="">add reference…</option></select> <span data-rs></span> <span data-rd></span> <span style="opacity:.6">drop audio here to make your own</span></span></div>' +
-    '<div class="g"><h4>Motion</h4><label title="Shift the visuals against the DAW (ms)">sync <button data-tm title="-10 ms">−</button> <input type="number" data-t value="0" step="10" style="width:64px"> ms <button data-tp title="+10 ms">+</button></label></div>' +
-    '<div class="g"><h4>Record</h4><label>size <select data-rq><option value="1080p">1080p</option><option value="4k">4K</option></select> <select data-rfp><option value="30">30 fps</option><option value="60">60 fps</option></select></label><button data-r>Record DAW</button><span data-recs style="flex-basis:100%"></span></div>' +
-    '<span data-m style="flex-basis:100%;opacity:.85"></span>';
-  document.body.appendChild(el);
+  const row = (label, body, attr = '') => `<div class="dw-r"${attr}><span>${label}</span><div>${body}</div></div>`;
+  const sw = (attr, label, on) => `<label class="dw-r" ><span>${label}</span><span class="sw"><input type="checkbox" role="switch" ${attr}${on ? ' checked' : ''} aria-label="${label}"><i aria-hidden="true"></i></span></label>`;
+  el.innerHTML =
+    `<div class="top"><b data-mode></b><span data-s>Connecting to the DAW</span><button class="ib sm" data-chev aria-label="Collapse the DAW panel" title="Collapse (H hides the whole panel)"></button></div>
+    <canvas data-fl width="300" height="22" title="Master peak, RMS and held peak (FL mixer style)"></canvas>
+    <div class="dw-a"><button class="btn" data-l>Master live</button><button class="btn primary" data-r>Record DAW</button></div>
+    <span data-m role="status"></span>
+    <div class="g"><h4>Source</h4>${sw('data-f', 'Follow the transport', true)}
+      ${row('Key <em data-kc></em>', `<select class="inp" data-key aria-label="Key shown on screen" title="Auto detects it from the session; pick one to keep it"><option value="">Auto</option>${['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].flatMap((k) => [k + ' maj', k + ' min']).map((k) => `<option>${k}</option>`).join('')}</select>`)}
+      ${row('Sync', '<button class="ib sm" data-tm aria-label="10 ms earlier">−</button><input class="inp mono" type="number" data-t value="0" step="10" aria-label="Sync offset in ms"><span class="hint">ms</span><button class="ib sm" data-tp aria-label="10 ms later">+</button>')}
+      <div data-sends style="display:none"></div></div>
+    <div class="g"><h4>DAW window</h4>${sw('data-c', 'Show it in the video', false)}
+      ${row('Place', '<select class="inp" data-vt aria-label="Where the DAW window goes"><option value="hero">Hero card</option><option value="full">Full background</option><option value="pip">Corner picture</option></select>')}
+      ${row('Window', '<select class="inp" data-w aria-label="Which window to show"><option value="0">DAW (auto)</option></select><button class="btn small" data-wr title="Refresh the window list">Refresh</button>')}
+      ${row('Opacity', '<input type="range" data-o min="0" max="100" value="60" aria-label="DAW window opacity">')}
+      ${row('Blend', '<select class="inp" data-b aria-label="Blend mode"><option>normal</option><option>screen</option><option>multiply</option></select>')}</div>
+    <div class="g"><h4>Reacts to</h4><div data-hits>${['kick', 'snare', 'hat'].map((k) => row(`<label><input type="checkbox" data-hk="${k}" checked> ${k[0].toUpperCase() + k.slice(1)}</label>`, `<input type="range" data-ha="${k}" min="0" max="200" value="100" aria-label="${k} amount">`)).join('')}</div></div>
+    <div class="g" data-midi><h4>MIDI</h4>${sw('data-mk', 'Show the notes', true)}
+      ${row('Style', '<select class="inp" data-ms aria-label="MIDI style"><option value="roll">Piano roll</option><option value="pads">Pads</option></select>')}
+      ${row('Opacity', '<input type="range" data-mo min="0" max="100" value="85" aria-label="MIDI opacity">')}
+      ${row('Pulse', '<select class="inp" data-mp aria-label="MIDI pulse target"><option>off</option><option>kick</option><option>snare</option><option>hat</option></select>')}</div>
+    <div class="g" data-ref><h4>Reference</h4>${row('Compare with', '<select class="inp" data-rg aria-label="Add a reference"><option value="">add reference…</option></select><label class="btn small">Import<input type="file" data-rf accept=".txt,.json,application/json,text/plain" hidden></label>')}
+      <div data-rs></div><div data-rd class="hint"></div><p class="hint">Drop a finished song here to make your own reference.</p></div>
+    <div class="g"><h4>Recording</h4>${row('Size', '<select class="inp" data-rq aria-label="Recording size"><option value="1080p">1080p</option><option value="4k">4K</option></select><select class="inp" data-rfp aria-label="Frame rate"><option value="30">30 fps</option><option value="60">60 fps</option></select>')}
+      <div data-recs></div></div>
+    <div class="g" data-store hidden><h4>Store</h4>
+      <div data-so-out><p class="hint">Send a finished beat to your store as a draft, straight from here.</p><button class="btn" data-sgo>Connect the store</button></div>
+      <div data-so-code hidden><p class="hint">Check that your browser shows this code, then approve it.</p><output class="dw-code" data-scode aria-label="Sign-in code"></output><div class="dw-a"><button class="btn" data-sopen>Open the browser</button><button class="btn" data-scancel>Cancel</button></div></div>
+      <div data-so-in hidden>
+        ${row('<span data-sname></span>', '<button class="btn small" data-sout>Sign out</button>')}
+        ${row('Beat file', '<label class="btn small" data-spick><span data-sfile>Choose a file</span><input type="file" data-sf accept=".wav,.mp3,.flac,.aif,.aiff,.m4a,.ogg,audio/*" class="sr-only" aria-label="Beat file"></label>')}
+        ${row('Title', '<input class="inp" data-stitle maxlength="120" aria-label="Title in the store">')}
+        ${row('Send as', '<select class="inp" data-sas aria-label="Send as"><option value="">New beat (draft)</option></select>')}
+        <div class="dw-a"><button class="btn" data-ssend disabled>Send to the store</button><button class="btn" data-slib hidden>Open in the store</button></div>
+        <progress data-spct max="100" value="0" aria-label="Upload" hidden></progress></div>
+      <p class="hint" data-smsg role="status"></p></div>
+    <div class="dw-a"><button class="btn small" data-pv title="Play the current setup, intro included, without the DAW (click or Esc to stop)">Preview</button><button class="btn small" data-lp title="Each layer on its own">Layers</button><button class="btn small" data-lc title="Presentation, motion and start">Live setup</button></div>`;
+  // docked as its own tab in the right column: it never covers the picture, and H folds the whole column away
+  const pane = document.getElementById('pane-daw'), tab = document.getElementById('tab-daw');
+  (pane || document.body).appendChild(el); if (tab) { tab.hidden = false; setTimeout(() => tab.click(), 0); }
   const q = (s) => el.querySelector(s);
   const put = (n, t) => { if (n._t !== t) { n._t = t; n.textContent = t; } };   // DOM text only when the value changed
   const every = (ms) => { let last = 0; return () => { const n = performance.now(); if (n - last < ms) return false; last = n; return true; }; }, tFl = every(100), tRef = every(150), tSend = every(150);
+  const so = { m: { state: 'out' }, file: null, reading: false };
   const ui = {
+    onStore() {}, onStoreSend() {}, onStoreVideo() {},
     onProp() {}, onKey() {}, active() { return false; }, onLayerPreview() {}, onPreview() {}, onLiveSetup() {}, onNudge() {}, onReveal() {}, onRq() {}, onSend() {}, onRefFile() {}, onRefAdd() {}, onRefRemove() {}, onRefColor() {}, onRecord() {}, onFollow() {}, onLive() {}, onCap() {}, onLayer() {}, onWindows() {}, onPickWindow() {}, onLat() {}, onBrowser() {},
     update(s) { const h = s.host, ts = h && h.ts ? h.ts.join('/') : '4/4', bar = h ? Math.floor(h.beats / 4) + 1 : 0, lp = h && h.loop ? ` loop ${(h.loop[0] / 4 + 1).toFixed(0)}-${(h.loop[1] / 4 + 1).toFixed(0)}` : '';
-      put(q('[data-mode]'), s.live ? 'LIVE' : s.connected ? 'DAW' : 'OFFLINE'); q('[data-mode]').style.color = s.live ? '#ff5d5d' : '#9ad';
-      put(q('[data-s]'), s.connected ? (h ? `${h.playing ? 'play' : 'stop'} ${h.bpm.toFixed(1)} BPM ${ts} bar ${bar}.${(Math.floor(h.beats % 4) + 1)}${lp}` : 'connected') : 'connecting');
+      put(q('[data-mode]'), s.live ? 'Live' : s.connected ? 'Connected' : 'Offline'); el.classList.toggle('live', !!s.live);
+      put(q('[data-s]'), s.connected ? (h ? `${h.playing ? 'Playing' : 'Stopped'} ${h.bpm.toFixed(1)} BPM ${ts} bar ${bar}.${(Math.floor(h.beats % 4) + 1)}${lp}` : 'Waiting for the transport') : 'Connecting to the DAW');
       put(q('[data-r]'), s.rec ? 'Stop + save' : 'Record DAW'); q('[data-l]').disabled = s.live; put(q('[data-l]'), s.live ? 'Master: on' : 'Master live'); if (big) { big.disabled = s.live; put(big, s.live ? 'Receiving: Master' : 'Receive audio from: Master'); } },
     msg(t) { q('[data-m]').textContent = t; if (typeof document !== 'undefined') { const s = document.getElementById('status'); if (s && big) s.textContent = t; } },
-    setWindows(list) { const sel = q('[data-w]'), cur = sel.value; sel.innerHTML = '<option value="0">window: DAW (auto)</option>' + list.filter((w) => !w.ours || !/U2C/.test(w.title)).map((w) => `<option value="${w.id}">${String(w.app || '').replace(/</g, '')}${w.title ? ' · ' + String(w.title).replace(/</g, '').slice(0, 40) : ''}</option>`).join(''); sel.value = [...sel.options].some((o) => o.value === cur) ? cur : '0'; },
+    setWindows(list) { const sel = q('[data-w]'), cur = sel.value; sel.innerHTML = '<option value="0">DAW (auto)</option>' + list.filter((w) => !w.ours || !/U2C/.test(w.title)).map((w) => `<option value="${w.id}">${String(w.app || '').replace(/</g, '')}${w.title ? ' · ' + String(w.title).replace(/</g, '').slice(0, 40) : ''}</option>`).join(''); sel.value = [...sel.options].some((o) => o.value === cur) ? cur : '0'; },
     setSends(list, cfg) { const box = q('[data-sends]'); box.style.display = list.length ? '' : 'none'; const esc = (x) => String(x == null ? '' : x).replace(/[<>&"]/g, '');
-      box.innerHTML = 'sends: ' + list.map((e) => { const c = cfg[e.id] || {}; return `<span data-id="${esc(e.id)}" style="display:inline-flex;gap:4px;align-items:center;margin-right:8px"><input type="color" data-sc value="${/^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#9ad9ff'}" style="width:18px;height:18px;padding:0;border:0"><input data-sn value="${esc(c.name || e.name)}" size="9" title="Name this send"><select data-st>${SEND_TARGETS.map((t) => `<option${t === (c.target || 'off') ? ' selected' : ''}>${t}</option>`).join('')}</select><input type="number" data-so value="${+c.off || 0}" step="10" style="width:46px" title="Offset (ms)"><i data-sl style="display:inline-block;width:34px;height:6px;background:#555;vertical-align:middle"><b style="display:block;height:6px;width:0;background:#9ad"></b></i></span>`; }).join(''); },
+      box.innerHTML = '<h5>Sends</h5>' + list.map((e) => { const c = cfg[e.id] || {}; return `<span data-id="${esc(e.id)}" class="dw-s"><input type="color" data-sc value="${/^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#9ad9ff'}"><input class="inp" data-sn value="${esc(c.name || e.name)}" title="Name this send"><select class="inp" data-st>${SEND_TARGETS.map((t) => `<option${t === (c.target || 'off') ? ' selected' : ''}>${t}</option>`).join('')}</select><input type="number" data-so value="${+c.off || 0}" step="10" class="inp mono" title="Offset (ms)"><i data-sl><b></b></i></span>`; }).join(''); },
     sendLevels(list) { if (!tSend()) return; for (const e of list) { const r = q(`[data-sends] [data-id="${String(e.id).replace(/[^a-z0-9]/gi, '')}"] [data-sl] b`); if (r) r.style.width = Math.round(Math.min(1, (e.rms || 0) * 3) * 100) + '%'; } },
     renderRefs() { const sel = q('[data-rg]'), g = REF.list.map((r) => r.name), u = REF.user.map((r) => r.name), e = (x) => String(x).replace(/[<>&"]/g, '');
       sel.innerHTML = '<option value="">add reference…</option>' + (g.length ? '<optgroup label="Genres">' + g.map((n) => `<option>${e(n)}</option>`).join('') + '</optgroup>' : '') + (u.length ? '<optgroup label="Yours">' + u.map((n) => `<option>${e(n)}</option>`).join('') + '</optgroup>' : '');
-      q('[data-rs]').innerHTML = shown().map((x) => `<span data-rn="${e(x.name)}" style="white-space:nowrap"><input type="color" data-rc value="${/^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#ffffff'}" style="width:18px;height:18px;padding:0;border:0"> ${e(x.name)} <button data-rx style="cursor:pointer">×</button></span>`).join(' '); },
+      q('[data-rs]').innerHTML = shown().map((x) => `<span data-rn="${e(x.name)}" class="dw-s"><input type="color" data-rc value="${/^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#ffffff'}"> ${e(x.name)} <button class="ib sm" data-rx aria-label="Remove">×</button></span>`).join(' '); },
     flMeter(fl) { if (!tFl()) return; const cv = q('[data-fl]'); if (!cv || !fl) return; const g = cv.getContext('2d'), W = cv.width, H = cv.height; g.clearRect(0, 0, W, H);
       const pos = (db) => Math.max(0, Math.min(1, (db + 60) / 60)); fl.slice(0, 2).forEach((c, i) => { const y = 2 + i * (H / 2), h = H / 2 - 4;
         g.fillStyle = '#ffffff18'; g.fillRect(0, y, W, h); const grad = g.createLinearGradient(0, 0, W, 0); grad.addColorStop(0, '#2f8f4f'); grad.addColorStop(0.75, '#9fd24a'); grad.addColorStop(0.92, '#ffd23f'); grad.addColorStop(1, '#ff4d4d');
@@ -346,8 +403,20 @@ function mountUi(st) {
     setFollow(v) { q('[data-f]').checked = !!v; },
     setLat(v) { q('[data-t]').value = v; },
     setLayerShown(on) { q('[data-c]').checked = !!on; },
-    setRecs(list, fresh) { st.recs = list; const e = (x) => String(x).replace(/[<>&"]/g, '');
-      q('[data-recs]').innerHTML = list.length ? 'recordings: ' + list.slice(0, 10).map((r) => `<span style="white-space:nowrap" data-rec="${e(r.name)}">${e(r.name.replace(/^u2c-daw-/, ''))} <button data-show style="cursor:pointer">Show in Finder</button></span>`).join(' ') : ''; },
+    storeNote(t, error = true) { const n = q('[data-smsg]'); put(n, t); n.classList.toggle('err', !!error); },
+    storeReading(on) { so.reading = on; if (on) ui.storeNote('Reading the file', false); ui.paintStore(); },
+    paintStore() { const m = so.m; q('[data-so-out]').hidden = m.state !== 'out'; q('[data-so-code]').hidden = m.state !== 'code'; q('[data-so-in]').hidden = m.state !== 'in';
+      const busy = so.reading || m.pct != null; q('[data-ssend]').disabled = busy || !so.file; q('[data-spct]').hidden = m.pct == null; q('[data-spct]').value = m.pct || 0; q('[data-slib]').hidden = !(m.track && m.url); },
+    setStore(m) { q('[data-store]').hidden = false;   // an older plugin never answers, so it never shows a dead button
+      const was = so.m; so.m = m; put(q('[data-scode]'), m.code || ''); put(q('[data-sname]'), m.name || 'Connected'); ui.storeNote(m.msg || '', m.error);
+      const sel = q('[data-sas]'), keep = sel.value, list = [...(m.track ? [m.track] : []), ...(m.tracks || []).filter((t) => !m.track || t.id !== m.track.id)], sig = JSON.stringify(list);
+      if (sel._sig !== sig) { sel._sig = sig; sel.replaceChildren(new Option('New beat (draft)', ''), ...list.map((t) => new Option('New version of ' + (t.title || 'Untitled'), t.id))); sel.value = list.some((t) => t.id === keep) ? keep : ''; }
+      if (m.track && (!was.track || was.track.id !== m.track.id)) { so.file = null; put(q('[data-sfile]'), 'Choose a file'); }
+      ui.paintStore(); ui.setRecs(st.recs); },
+    // the beat a recording goes to: the one picked in "Send as", else the one just sent
+    storeTarget() { if (so.m.state !== 'in') return null; const sel = q('[data-sas]'); const t = [so.m.track, ...(so.m.tracks || [])].filter(Boolean).find((x) => x.id === sel.value); return t || so.m.track || null; },
+    setRecs(list, fresh) { st.recs = list; const to = ui.storeTarget(); const e = (x) => String(x).replace(/[<>&"]/g, '');
+      q('[data-recs]').innerHTML = list.length ? list.slice(0, 10).map((r) => `<span class="dw-rec" data-rec="${e(r.name)}">${e(r.name.replace(/^u2c-daw-/, ''))} <button class="btn small" data-show>Show in Finder</button>${to && /\.mp4$/i.test(r.name) && lengthOf(r.name) ? `<button class="btn small" data-svid title="Send this video to ${e(to.title || 'the beat')}. It stays private until you switch it on in the store.">Send to ${e(to.title || 'the beat').slice(0, 24)}</button>` : ''}</span>`).join(' ') : ''; },
     setLayer(op, bl) { q('[data-o]').value = Math.round(op * 100); q('[data-b]').value = bl; q('[data-c]').checked = true; },
   };
   q('[data-w]').addEventListener('change', (e) => ui.onPickWindow(e.target.value));
@@ -365,13 +434,20 @@ function mountUi(st) {
   q('[data-rs]').addEventListener('input', (e) => { const r = e.target.closest('[data-rn]'); if (r && e.target.matches('[data-rc]')) ui.onRefColor(r.dataset.rn, e.target.value); });
   q('[data-rs]').addEventListener('click', (e) => { const r = e.target.closest('[data-rn]'); if (r && e.target.matches('[data-rx]')) ui.onRefRemove(r.dataset.rn); });
   q('[data-recs]').addEventListener('click', (e) => { const r = e.target.closest('[data-rec]'); if (r && e.target.matches('[data-show]')) ui.onReveal(r.dataset.rec); });
+  for (const [a, t] of [['sgo', 'store_connect'], ['scancel', 'store_cancel'], ['sopen', 'store_open'], ['slib', 'store_open'], ['sout', 'store_signout']]) q(`[data-${a}]`).onclick = () => ui.onStore(t);
+  q('[data-sf]').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; so.file = f; put(q('[data-sfile]'), f.name); q('[data-stitle]').value = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim().slice(0, 120); q('[data-sas]').value = ''; ui.storeNote('', false); ui.paintStore(); ui.setRecs(st.recs); };
+  q('[data-sas]').onchange = () => ui.setRecs(st.recs);
+  q('[data-ssend]').onclick = () => { if (so.file) ui.onStoreSend(so.file, { title: q('[data-stitle]').value.trim(), replace: q('[data-sas]').value, key: storeKey() }); };
+  // only a key the producer picked goes along; a detected one is left to the store's own analysis
+  const storeKey = () => q('[data-key]').value;
+  q('[data-recs]').addEventListener('click', (e) => { const r = e.target.closest('[data-rec]'), to = ui.storeTarget(); if (r && to && e.target.matches('[data-svid]')) ui.onStoreVideo(r.dataset.rec, to.id); });
   q('[data-rq]').onchange = q('[data-rfp]').onchange = () => ui.onRq(q('[data-rq]').value, +q('[data-rfp]').value);
   q('[data-vt]').onchange = (e) => ui.onProp('video.target', e.target.value);
   q('[data-key]').onchange = (e) => { ui.onKey(e.target.value); if (!e.target.value) put(q('[data-kc]'), 'detecting'); else ui.setKey({ key: e.target.value, conf: 1, locked: true }); };
   // the panel gets out of the way: a pill (chevron), H hides / shows it, and while playing / previewing / recording it fades after 2.5 s without mouse movement
   let ps = { pill: false, hid: false }; try { ps = { ...ps, ...JSON.parse(localStorage.getItem('u2c.daw.ui') || '{}') }; } catch (_) {}
   let idle = false, lastMove = performance.now(); const saveUi = () => { try { localStorage.setItem('u2c.daw.ui', JSON.stringify(ps)); } catch (_) {} };
-  const paintUi = () => { el.classList.toggle('pill', ps.pill); el.classList.toggle('hid', ps.hid || idle); q('[data-chev]').textContent = ps.pill ? 'DAW ▸' : '▾'; };
+  const paintUi = () => { el.classList.toggle('pill', ps.pill); el.classList.toggle('hid', ps.hid || idle); q('[data-chev]').setAttribute('aria-expanded', String(!ps.pill)); const t = document.getElementById('rightToggle'), s = document.getElementById('studio'); if (t && s && s.classList.contains('no-right') !== ps.hid && paintUi.hid !== ps.hid) t.click(); paintUi.hid = ps.hid; };
   q('[data-chev]').onclick = () => { ps.pill = !ps.pill; saveUi(); paintUi(); };
   addEventListener('mousemove', () => { lastMove = performance.now(); if (idle) { idle = false; paintUi(); } }, { passive: true });
   addEventListener('keydown', (e) => { if (e.key !== 'h' && e.key !== 'H') return; if (e.metaKey || e.ctrlKey || e.altKey) return; const t = e.target; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return; ps.hid = !ps.hid; saveUi(); paintUi(); });

@@ -28,7 +28,7 @@ export function createPalette(app) {
     const c = (id, label, group, run, keys = '') => C.push({ id, label, group, run, keys });
     c('play', 'Play / pause', 'Playback', studioOnly(() => A.togglePlay()), 'Space');
     c('stop', 'Stop', 'Playback', () => app.clock.pause(), 'K');
-    c('start', 'Go to the first frame', 'Playback', studioOnly(() => A.seek(app.store.project.inT)), 'Home');
+    c('start', 'Go to the first frame', 'Playback', studioOnly(() => A.seek(A.startT())), 'Home');
     c('frame-back', 'Step one frame back', 'Playback', studioOnly(() => mon().stepFrames(-1)), ',');
     c('frame-fwd', 'Step one frame forward', 'Playback', studioOnly(() => mon().stepFrames(1)), '.');
     c('loop-io', 'Loop in / out on or off', 'Playback', studioOnly(() => mon().loopIO()), 'I O');

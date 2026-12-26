@@ -58,14 +58,17 @@ export function createLayers(app, root, hooks = {}) {
       ...(e.id === 'hero' && has('hero.on') ? { eye: 'hero.on', vis: ev.value('hero.on', b, true) !== false } : {}) }));
     const scene = SCENE.map(([id, name]) => [el(id), name]).filter(([e]) => e).map(([e, name]) => ({ kind: 'el', id: e.id, label: name, icon: ICON[e.id] || ICON.scene, anim: anim(e), on: insEl === e.id && !picked && !sel.size }));
     if (has('cursor.on')) scene.splice(1, 0, { kind: 'prop', id: 'p:cursor.on', path: 'cursor.on', el: 'fx', label: 'Mouse cursor', icon: ICON.cursor, eye: 'cursor.on', vis: ev.value('cursor.on', b, true) !== false, on: false });
-    return [['Windows', wins], ['Text', text], ['Effects', fx], ['Brand', brand], ['Scene', scene]];
+    const ord = (sh.meta && sh.meta.order) || [], rank = (r) => { const i = ord.indexOf(r.id); return i < 0 ? 1e6 : i; };   // ps-timeline: user order inside a group (meta.order), shared with the timeline
+    const G = [['Windows', wins], ['Text', text], ['Effects', fx], ['Brand', brand], ['Scene', scene]];
+    if (ord.length) for (const g of G) g[1] = g[1].map((r, i) => [r, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
+    return G;
   }
   function rowHtml(r) {
     const eye = r.eye || r.clipEye ? `<button class="eye" data-eye="${esc(r.id)}" aria-pressed="${r.vis}" aria-label="${r.vis ? 'Hide' : 'Show'} ${esc(r.label)}" data-tip="${r.vis ? 'Hide' : 'Show'}|${r.kind === 'win' ? 'Opens / closes the window (a key at the playhead when it is animated).' : 'Turns it on or off.'}|">${r.vis ? EYE : EYE_OFF}</button>` : '<span class="eye ph" aria-hidden="true"></span>';
     const lock = r.kind === 'win' ? `<button class="lk${r.lock ? ' on' : ''}" data-lock="${esc(r.id)}" aria-pressed="${r.lock}" aria-label="${r.lock ? 'Unlock' : 'Lock'} ${esc(r.label)}" data-tip="${r.lock ? 'Unlock' : 'Lock'}|A locked window cannot be picked or dragged on the preview.|">${r.lock ? LOCK : UNLOCK}</button>` : '<span class="lk ph" aria-hidden="true"></span>';
     const name = renaming === r.id ? `<input class="inp lren" data-ren="${esc(r.id)}" value="${esc(r.screen || '')}" aria-label="Label shown on screen for ${esc(r.label)}">`
       : `<button class="lname" data-sel="${esc(r.id)}" aria-current="${!!r.on}"${r.rename ? ` data-tip="${esc(r.label)}|Click to select. Double-click to rename the label on screen${r.screen ? ' (now: ' + esc(String(r.screen).toUpperCase()) + ')' : ''}.|"` : ''}><span class="ln-t">${esc(r.label)}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</button>`;
-    return `<div class="layer${r.on ? ' on' : ''}${r.vis === false ? ' off' : ''}${r.lock ? ' locked' : ''}" data-id="${esc(r.id)}" data-kind="${r.kind}">${eye}<span class="lth" aria-hidden="true">${r.thumb || r.icon || ''}</span>${name}${r.anim ? '<i class="kd" title="has keys on the timeline" aria-label="animated">◆</i>' : '<i class="kd ph"></i>'}${lock}</div>`;
+    return `<div draggable="true" class="layer${r.on ? ' on' : ''}${r.vis === false ? ' off' : ''}${r.lock ? ' locked' : ''}" data-id="${esc(r.id)}" data-kind="${r.kind}">${eye}<span class="lth" aria-hidden="true">${r.thumb || r.icon || ''}</span>${name}${r.anim ? '<i class="kd" title="has keys on the timeline" aria-label="animated">◆</i>' : '<i class="kd ph"></i>'}${lock}</div>`;
   }
   function draw() {
     const top = root.scrollTop; root.innerHTML = M.map(([name, rows]) => rows.length ? `<div class="lgroup" role="group" aria-label="${name}"><div class="lhead">${name}<span>${rows.length}</span></div>${rows.map(rowHtml).join('')}</div>` : '').join('');
@@ -90,15 +93,26 @@ export function createLayers(app, root, hooks = {}) {
     else { if (hooks.pick) hooks.pick(null); app.inspector.showElement(r.id); }
     update(true);
   }
+  function toggleEye(id) { const r = find(id); if (!r || !(r.eye || r.clipEye)) return;
+    if (r.clipEye) app.cues.edit((s) => { for (const t of s.tracks) if (t.path === r.path) for (const k of t.keys) if (k.id === r.kid) { if (k.off) delete k.off; else k.off = true; } }, `${r.vis ? 'hide' : 'show'} ${r.label}`);
+    else app.actions.setProp(r.eye, !r.vis);
+    update(true); }
+  function toggleLock(id) { const r = find(id); if (r && r.kind === 'win' && hooks.lock) hooks.lock(r.id, !r.lock); update(true); }
+  /** Move a row before another row of the same group (null = to the end of its group); one undo step; the timeline shows the same order. */
+  function reorder(id, beforeId) { const grp = M.find(([, rows]) => rows.some((q) => q.id === id)); if (!grp || id === beforeId) return false; const ids = grp[1].map((q) => q.id), at = beforeId ? ids.indexOf(beforeId) : ids.length; if (beforeId && at < 0) return false;
+    const from = ids.indexOf(id); ids.splice(from, 1); ids.splice(beforeId ? ids.indexOf(beforeId) : ids.length, 0, id); const mine = new Set(ids);
+    app.cues.edit((s) => { s.meta.order = [...(s.meta.order || []).filter((x) => !mine.has(x)), ...ids]; }, 'reorder layers'); update(true); return true; }
   root.addEventListener('click', (e) => {
     const eye = e.target.closest('[data-eye]'), lk = e.target.closest('[data-lock]'), sel = e.target.closest('[data-sel]');
-    if (eye) { const r = find(eye.dataset.eye); if (!r) return;
-      if (r.clipEye) app.cues.edit((s) => { for (const t of s.tracks) if (t.path === r.path) for (const k of t.keys) if (k.id === r.kid) { if (k.off) delete k.off; else k.off = true; } }, `${r.vis ? 'hide' : 'show'} ${r.label}`);
-      else app.actions.setProp(r.eye, !r.vis);
-      update(true); return; }
-    if (lk) { const r = find(lk.dataset.lock); if (r && hooks.lock) hooks.lock(r.id, !r.lock); update(true); return; }
+    if (eye) { toggleEye(eye.dataset.eye); return; }
+    if (lk) { toggleLock(lk.dataset.lock); return; }
     if (sel) { const r = find(sel.dataset.sel); if (r) selectRow(r); }
   });
+  let dragId = null;   // HTML5 drag of a row header = reorder
+  root.addEventListener('dragstart', (e) => { const row = e.target.closest && e.target.closest('.layer'); if (!row) return; dragId = row.dataset.id; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); } });
+  root.addEventListener('dragover', (e) => { if (dragId) e.preventDefault(); });
+  root.addEventListener('drop', (e) => { const row = e.target.closest && e.target.closest('.layer'); if (!dragId || !row) return; e.preventDefault(); const id = dragId; dragId = null; const r = row.getBoundingClientRect(); const before = e.clientY < r.top + r.height / 2 ? row.dataset.id : (row.nextElementSibling && row.nextElementSibling.classList.contains('layer') ? row.nextElementSibling.dataset.id : null); reorder(id, before); });
+  root.addEventListener('dragend', () => { dragId = null; });
   root.addEventListener('dblclick', (e) => { const sel = e.target.closest('[data-sel]'); if (!sel) return; const r = find(sel.dataset.sel); if (!r || !r.rename) return; renaming = r.id; update(true); });
   const finishRename = (inp, ok) => { const r = find(renaming); renaming = null; if (ok && r && r.rename) { const v = inp.value; app.cues.edit((s) => setTagIn(s, 'windows.' + r.rename, v), `rename ${r.label} label`); } update(true); const n = root.querySelector(`[data-sel="${CSS.escape(r ? r.id : '')}"]`); if (n) n.focus(); };
   root.addEventListener('keydown', (e) => {
@@ -110,5 +124,5 @@ export function createLayers(app, root, hooks = {}) {
   root.addEventListener('focusout', (e) => { const inp = e.target.closest && e.target.closest('[data-ren]'); if (inp && renaming) finishRename(inp, true); });
   root.addEventListener('pointerover', (e) => { if (!hooks.hover) return; const row = e.target.closest('.layer'), r = row && find(row.dataset.id); hooks.hover(r && r.kind === 'win' ? r.w : null); });
   root.addEventListener('pointerleave', () => { if (hooks.hover) hooks.hover(null); });
-  return { update, model: () => model() };
+  return { update, model: () => { if (!M.length) M = model(); return model(); }, select: (id) => { if (!M.length) M = model(); const r = find(id); if (r) selectRow(r); return !!r; }, toggleEye, toggleLock, reorder: (a, b) => { M = model(); return reorder(a, b); } };
 }

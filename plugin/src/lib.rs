@@ -7,6 +7,7 @@ mod analysis;
 mod capture;
 mod editor;
 mod server;
+mod store;
 mod update;
 
 #[derive(Default, Params)]

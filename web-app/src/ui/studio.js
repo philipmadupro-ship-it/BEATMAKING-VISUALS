@@ -27,9 +27,9 @@ export function createStudio(app) {
   function buildSafe() { const a = P().aspect, Z = SAFE[a], { W, H } = ASPECTS[a], pc = (v, d) => (v / d * 100) + '%';
     $('#safe').innerHTML = Z.zones.map((z) => `<i style="left:${pc(z.x, W)};top:${pc(z.y, H)};width:${pc(z.w, W)};height:${pc(z.h, H)}">${z.label}</i>`).join('') +
       `<b class="rel" style="left:${pc(Z.relaxed.x0, W)};top:${pc(Z.relaxed.y0, H)};width:${pc(Z.relaxed.x1 - Z.relaxed.x0, W)};height:${pc(Z.relaxed.y1 - Z.relaxed.y0, H)}"></b><b style="left:${pc(Z.hard.x0, W)};top:${pc(Z.hard.y0, H)};width:${pc(Z.hard.x1 - Z.hard.x0, W)};height:${pc(Z.hard.y1 - Z.hard.y0, H)}"></b>`; }
-  function setAspectUI() { $$('#aspectSeg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.a === P().aspect)); $('#metaLine').textContent = `${ASPECTS[P().aspect].label} · ${P().export.fps} fps · ${ASPECTS[P().aspect].platform}`; }
+  function setAspectUI() { $$('#aspectSeg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.a === P().aspect)); $('#metaLine').textContent = `${ASPECTS[P().aspect].label} · ${P().export.fps} fps`; $('#metaLine').title = ASPECTS[P().aspect].platform; }
   function readouts() { const tr = track(); if (!tr) return; const p = P(), len = p.outT - p.inT, sb = Math.round((p.inT - tr.t0) / tr.barDur) - tr.song.startIdx + 1;
-    $('#readout').innerHTML = `<span>song bar <b>${sb}</b></span><span>len <b>${len.toFixed(1)} s · ${Math.round(len / tr.barDur)} bars</b></span><span><b>${Math.round(tr.bpm * 100) / 100}</b> bpm</span>`;
+    $('#readout').innerHTML = `<span>length <b>${len.toFixed(1)} s, ${Math.round(len / tr.barDur)} bars</b></span><span>in <b>${fmtTC(p.inT)}</b></span><span>out <b>${fmtTC(p.outT)}</b></span>`; $('#readout').title = `Starts at song bar ${sb}`;
     $('#lgCounts').textContent = `${fmtTC(p.inT)} → ${fmtTC(p.outT)} · drag the region or pick a length`; }
   // ---- v27 FREE TRANSFORM (Photoshop): click a window on the preview (or its row in Layers) -> a transform box with 8 handles.
   // Drag the body = move, a corner / edge = resize (Shift keeps the proportions, Alt resizes from the centre, Ctrl / Cmd while
@@ -144,13 +144,13 @@ export function createStudio(app) {
   function lock(id, on) { const key = id.startsWith('win.') ? id : 'win.' + id; app.cues.edit((s) => { s.meta.locks = { ...(s.meta.locks || {}) }; if (on) s.meta.locks[key] = true; else delete s.meta.locks[key]; }, `${on ? 'lock' : 'unlock'} ${nameOf(key.slice(4))}`); if (on && pick === key.slice(4)) showPick(); }
   function hover(id) { hoverId = id || null; showPick(); }
   app.videoLayer = createVideoLayer(app);
-  layers = createLayers(app, $('#layerList'), { pick: (id) => select(id, { quiet: true }), hover, lock, isLocked: (id) => !!locks()[id] });
+  app.layers = layers = createLayers(app, $('#layerList'), { pick: (id) => select(id, { quiet: true }), hover, lock, isLocked: (id) => !!locks()[id] });
   if (window.ResizeObserver) new ResizeObserver(() => { if (!$('#studio').hidden) layout(); }).observe(stage);
   // ---- transport
   const setPlayIcon = () => { const pl = app.clock.playing; $('#playIco').innerHTML = pl ? '<path d="M3 2h4v12H3zM9 2h4v12H9z" fill="currentColor"/>' : '<path d="M4 2l10 6-10 6z" fill="currentColor"/>'; $('#playBtn').setAttribute('aria-label', pl ? 'Pause' : 'Play'); };
   app.clock.onChange(setPlayIcon);
   $('#playBtn').onclick = () => { shuttle = 0; app.actions.togglePlay(); };
-  $('#restartBtn').onclick = () => app.actions.seek(P().inT);
+  $('#restartBtn').onclick = () => app.actions.seek(app.actions.startT());
   $('#loopBtn').onclick = (e) => { app.store.set({ project: { loop: !P().loop } }); e.currentTarget.setAttribute('aria-pressed', P().loop); };
   $('#vol').oninput = (e) => app.clock.setVolume(+e.target.value);
   $$('#aspectSeg button').forEach((b) => (b.onclick = () => app.actions.setAspect(b.dataset.a)));
@@ -208,11 +208,11 @@ export function createStudio(app) {
         return; }
       if (k === 'Enter' || k === 'Escape') { e.preventDefault(); pick = null; selText = null; showPick(); layers.update(true); return; } }
     const T = tl(), grid = SNAPS[P().timeline.snap] || .25, tr = track();
-    const seekB = (b) => app.actions.seek(P().inT + Math.round(clamp(b, 0, (P().outT - P().inT) / tr.spb) * tr.spb * 30) / 30);
+    const seekB = (b) => app.actions.seek(P().inT + Math.round(clamp(b, -app.preS() / tr.spb, (P().outT - P().inT) / tr.spb) * tr.spb * 30) / 30);
     if (mod && k === 'c') { if (T.copy()) e.preventDefault(); return; }
     if (mod && (k === 'v' || k === 'V') && e.shiftKey) { if (T.pasteAttributes()) e.preventDefault(); return; }
     if (mod && k === 'v') { if (T.paste()) e.preventDefault(); return; }
-    if (mod && k === 'd') { e.preventDefault(); T.duplicate(); return; }
+    if (mod && k === 'd') { e.preventDefault(); if (app.psTl && app.psTl.active) app.psTl.duplicate(); else T.duplicate(); return; }
     if (mod && k === 'a') { e.preventDefault(); T.selectAll(); return; }
     if (mod) return;
     if (k === ' ') { e.preventDefault(); shuttle = 0; app.actions.togglePlay(); }
@@ -221,14 +221,14 @@ export function createStudio(app) {
     else if (k === 'j' || k === 'J') { if (app.clock.playing) app.clock.pause(); shuttle = shuttle < 0 ? Math.max(-4, shuttle * 2) : -1; lastNow = performance.now(); }
     else if (k === 'i' || k === 'I') T.setLoopIn();
     else if (k === 'o' || k === 'O') T.setLoopOut();
-    else if (k === 's' || k === 'S') T.split();
-    else if (k === 'Delete' || k === 'Backspace') { if (T.del()) e.preventDefault(); }
+    else if (k === 's' || k === 'S') { if (app.psTl && app.psTl.active) app.psTl.split(); else T.split(); }
+    else if (k === 'Delete' || k === 'Backspace') { if (app.psTl && app.psTl.active && app.psTl.sel ? app.psTl.del() : T.del()) e.preventDefault(); }
     else if (k === 'Escape') { if (T.selected().length) T.clearSel(); else T.clearLoop(); }
     else if (k === 'ArrowRight' || k === 'ArrowLeft') { e.preventDefault(); const d = k === 'ArrowRight' ? 1 : -1; if (!T.nudge(d, e.shiftKey)) seekB(snapBeat(T.state.playhead, grid) + d * (e.shiftKey ? 4 : grid)); }
     else if (k === 'ArrowUp' || k === 'ArrowDown') { if (T.nudgeValue(k === 'ArrowUp' ? 1 : -1)) e.preventDefault(); }
     else if (k === '+' || k === '=') T.zoomBy(1.5);
     else if (k === '-' || k === '_') T.zoomBy(1 / 1.5);
-    else if (k === 'Home') seekB(0);
+    else if (k === 'Home') seekB(-1e9);
     else if (k === 'End') seekB(1e9);
     else if (k === '[' || k === ']' || k === '{' || k === '}') { e.preventDefault(); const d = k === ']' || k === '}' ? 1 : -1; if (e.shiftKey) T.navMarker(d); else T.navKey(d, null, e.altKey); }
     else if (k === 'm' || k === 'M') T.addMarker();
@@ -242,7 +242,7 @@ export function createStudio(app) {
     else if (k === 'r' || k === 'R') T.rippleBar(e.shiftKey ? -1 : 1);
     else if (k === 't' || k === 'T') { const r = T.rows()[T.state.focusRow]; if (r && !r.summary) T.setTarget(r.path, !(r.track && r.track.target)); }
     else if (k === ';') T.toggleKey();
-    else if (k === ',' || k === '.') { const f = (k === '.' ? 1 : -1) / 30; app.actions.seek(clamp(app.clock.time() + f, P().inT, P().outT - 1 / 30)); }
+    else if (k === ',' || k === '.') { const f = (k === '.' ? 1 : -1) / 30; app.actions.seek(clamp(app.clock.time() + f, app.actions.startT(), P().outT - 1 / 30)); }
   });
   // ---- loop
   let lastUI = 0, lastLayers = 0, lastTq = -1, blurOn = false; const blurF = createBlur(), post = [];   // post: v21 monitor overlays (A/B compare)
@@ -252,7 +252,7 @@ export function createStudio(app) {
   function frame(now) {
     requestAnimationFrame(frame); const tr = track(); if ($('#studio').hidden || !tr || app.store.session.exporting) return;
     const p = P(); let t = app.clock.time();
-    if (shuttle) { const dt = (now - (lastNow || now)) / 1000; lastNow = now; t = Math.max(p.inT, t + shuttle * dt); app.clock.seek(t); if (t <= p.inT) shuttle = 0; dirty = true; }
+    if (shuttle) { const dt = (now - (lastNow || now)) / 1000; lastNow = now; t = Math.max(app.actions.startT(), t + shuttle * dt); app.clock.seek(t); if (t <= app.actions.startT()) shuttle = 0; dirty = true; }
     const L = tl().state.loop;
     if (app.clock.playing) { if (L) { const a = p.inT + L.a * tr.spb, b = p.inT + L.b * tr.spb; if (t >= b) { app.clock.play(a); t = a; } }
       else if (app.clock.mode === 'track' && t >= p.outT) { if (p.loop) { app.actions.playLoop(p.inT); t = p.inT; } else { app.clock.pause(); app.clock.seek(p.outT - 1 / 30); } } }
@@ -265,7 +265,7 @@ export function createStudio(app) {
       app.timeline.setTime(t, !app.clock.playing); app.inspector.tick && app.inspector.tick(); }
     if (now - lastLayers > 250) { lastLayers = now; layers.update(); }
     tl().draw(); if (!app.clock.playing) app.inspector.tick && app.inspector.tick();
-    if (now - lastUI > 40 || !app.clock.playing) { lastUI = now; $('#tc').textContent = fmtTC(Math.max(0, t - p.inT)); $('#barPill').textContent = tl().bbt(Math.max(0, (t - p.inT) / tr.spb)); }
+    if (now - lastUI > 40 || !app.clock.playing) { lastUI = now; $('#tc').textContent = t < p.inT - 0.005 && app.preS() ? '−' + fmtTC(p.inT - t) : fmtTC(Math.max(0, t - p.inT)); $('#barPill').textContent = tl().bbt(Math.max(0, (t - p.inT) / tr.spb)); }
   }
   requestAnimationFrame(frame);
   app.store.subscribe((st, keys) => { markDirty(); if (keys.some((k) => /project\.(inT|outT)/.test(k))) readouts(); });

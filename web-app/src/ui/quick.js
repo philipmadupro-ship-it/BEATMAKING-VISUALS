@@ -88,8 +88,8 @@ export function createQuick(app) {
   let busy = false;
   function render() {
     if (busy || root.contains(document.activeElement) && document.activeElement.matches('input[type=text],input:not([type]),select')) return;
-    root.innerHTML = G.map(([name, sub, cs], gi) => `<details class="qg" data-g="${name}" ${open[name] ? 'open' : ''}><summary><span class="qg-n">[${String(gi + 1).padStart(2, '0')}]</span><b>${name}</b><span class="hint">${sub}</span></summary>
-      ${cs.filter(shown).map((c) => { const v = value(c.id); return `<div class="qc" data-id="${esc(c.id)}"><div class="qc-h"><span class="qc-l">${esc(c.label)}</span><output class="qc-v" data-out="${esc(c.id)}">${esc(fmt(c, v))}</output></div>${ctl(c, v)}${c.hint ? `<p class="qc-hint" id="qh-${esc(c.id)}">${esc(c.hint)}</p>` : ''}</div>`; }).join('')}</details>`).join('');
+    root.innerHTML = G.map(([name, sub, cs], gi) => `<details class="qg" data-g="${name}" ${open[name] ? 'open' : ''}><summary><b>${name}</b><span class="hint">${sub}</span></summary>
+      ${cs.filter(shown).map((c) => { const v = value(c.id); return `<div class="qc" data-id="${esc(c.id)}"${c.hint ? ` title="${esc(c.hint)}"` : ''}><div class="qc-h"><span class="qc-l">${esc(c.label)}</span><output class="qc-v" data-out="${esc(c.id)}">${esc(fmt(c, v))}</output></div>${ctl(c, v)}${c.hint ? `<p class="qc-hint" id="qh-${esc(c.id)}">${esc(c.hint)}</p>` : ''}</div>`; }).join('')}</details>`).join('');
   }
   const ctlOf = (id) => G.flatMap((g) => g[2]).find((x) => x.id === id);
   /** Set a control by id (v in the control's own units: numbers as the cue value). */
@@ -144,7 +144,7 @@ export function createQuick(app) {
   const CK = 'u2c.coach.v1'; let coach = { done: false, step: 0 }; try { coach = { ...coach, ...(JSON.parse(localStorage.getItem(CK)) || {}) }; } catch {}
   const saveC = () => { try { localStorage.setItem(CK, JSON.stringify(coach)); } catch {} };
   function drawCoach() { for (const el of $$('.coach')) { el.hidden = coach.done;
-      if (coach.done) continue; el.innerHTML = `<span class="coach-k">FIG 00 · FIRST RUN</span><ol>${COACH.map(([t, h], i) => `<li class="${i < coach.step ? 'ok' : i === coach.step ? 'now' : ''}"><b><i>${i < coach.step ? '✓' : i + 1}</i>${esc(t)}</b><span>${esc(h)}</span></li>`).join('')}</ol><button class="btn small" data-coach="x" aria-label="Dismiss the guide">Got it</button>`; } }
+      if (coach.done) continue; el.innerHTML = `<ol>${COACH.map(([t, h], i) => `<li class="${i < coach.step ? 'ok' : i === coach.step ? 'now' : ''}"><b><i>${i < coach.step ? '✓' : i + 1}</i>${esc(t)}</b><span>${esc(h)}</span></li>`).join('')}</ol><button class="btn small" data-coach="x" aria-label="Dismiss the guide">Got it</button>`; } }
   const stepTo = (n) => { if (coach.done || n <= coach.step) return; coach.step = Math.min(3, n); if (coach.step >= 3) coach.done = true; saveC(); drawCoach(); };
   document.addEventListener('click', (e) => { if (e.target.closest('[data-coach="x"]')) { coach.done = true; saveC(); drawCoach(); } });
   $('#file').addEventListener('change', () => stepTo(1));
