@@ -68,6 +68,7 @@ function hook(track, sec) {
 }
 
 async function boot() {
+  if (window.parent !== window) document.getElementById('cutBtn')?.remove();   // framed add-on builds do not ship cut.html yet
   status('Loading libraries…');
   const [libs, assets] = await Promise.all([loadLibs(), loadAssets('assets/')]);
   await Promise.race([loadFonts(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});

@@ -11,6 +11,7 @@ Working notes for agents. This repo makes **U2C (UCHE2CRAZYYY) beat-preview vide
 | Path | What | Notes |
 |---|---|---|
 | `web-app/` | **U2C Studio**, the browser editor (plain ES modules, open `index.html` from any static server) | The ONE source of the look: `src/v8/*` (film, brand, meters, views), `src/cues/*` (cue sheet), `src/analysis/*` |
+| `web-app/cut.html` + `web-app/src/cut/` | **U2C Cut**: drop a beat and footage, templates cut on the grid, timeline editor, captions | Tests: `node web-app/tests/cut-templates.mjs`, `downbeat.mjs`, `cut.mjs` (ffmpeg). Not part of the store add-on yet |
 | `motion/` | Native renderer (HyperFrames + canvas, librosa analysis): `render.mjs` | Runs a SYNCED copy of the web look (`motion/tools/sync_web.mjs` into `film/v9/`). Never edit `film/v9/src` |
 | `tools/u2c.py` | Python front door: `doctor`, `render`, `stills`, `review`, `batch`, `covers`, `test`, `sync`, `push` | stdlib only; paths from env (below) |
 | `tools/voice.py`, `tools/sfx.py` | Offline voice tag (Piper) and synthesised lab SFX | deterministic, no samples |
