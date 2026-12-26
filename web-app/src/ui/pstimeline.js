@@ -150,7 +150,7 @@ export function createPsTimeline(app) {
           ${eye ? `<button class="ps-ic" data-eye="${esc(r.id)}" aria-pressed="${r.vis !== false}" aria-label="${r.vis === false ? 'Show' : 'Hide'} ${esc(r.label)}">${ic(r.vis === false ? I.eyeOff : I.eye)}</button>` : '<span class="ps-ic ph"></span>'}
           ${r.kind === 'win' ? `<button class="ps-ic${r.lock ? ' on' : ''}" data-lock="${esc(r.id)}" aria-pressed="${!!r.lock}" aria-label="${r.lock ? 'Unlock' : 'Lock'} ${esc(r.label)}">${ic(r.lock ? I.lock : I.unlock)}</button>` : '<span class="ps-ic ph"></span>'}
           <button class="ps-nm" data-pick="${esc(r.id)}" aria-current="${!!r.on}"><span>${esc(r.label)}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</button>${r.anim ? '<i class="kd" title="has keyframes">◆</i>' : ''}</div>
-        <div class="ps-l" data-lane="${esc(r.id)}">${r.bar.map((s) => barHtml(r, s)).join('')}${cutsOf(r.id).map((c) => `<i class="ps-cut" style="left:${xOf(c).toFixed(1)}px"></i>`).join('')}</div></div>`;
+        <div class="ps-l" data-lane="${esc(r.id)}">${r.bar.map((s) => barHtml(r, s)).join('')}${PLOT[r.id] ? `<canvas class="ps-plot" data-plot="${esc(r.id)}" aria-hidden="true"></canvas>` : ''}${cutsOf(r.id).map((c) => `<i class="ps-cut" style="left:${xOf(c).toFixed(1)}px"></i>`).join('')}</div></div>`;
       if (r.open) r.subs.forEach((s, i) => { const on = s.paths.some((p) => cues.sheet.tracks.some((t) => t.path === p && t.keys.length)), atKey = s.keys.some((k) => Math.abs(k.b - app.cuetl.state.playhead) < 0.5 / FPS / BEAT() + 1e-4);
         h += `<div class="ps-row sub" data-sub="${esc(r.id)}|${i}" style="height:${SUBH}px"><div class="ps-h"><span class="ps-tw ph"></span><button class="ps-sw${on ? ' on' : ''}" data-sw="${esc(r.id)}|${i}" aria-pressed="${on}" aria-label="Keyframes for ${esc(r.label)} ${esc(s.label)}" data-tip="Stopwatch|${on ? 'Click to remove all keyframes (the value stays).' : 'Click to enable keyframes: adds one at the playhead.'}|">${ic(I.watch, 13)}</button>
           <span class="ps-nm sub">${esc(s.label)}</span><span class="ps-kn"><button data-kp="${esc(r.id)}|${i}" aria-label="Previous keyframe">◀</button><button data-kf="${esc(r.id)}|${i}" class="${atKey ? 'on' : ''}" aria-label="${atKey ? 'Remove' : 'Add'} keyframe at the playhead" data-tip="${atKey ? 'Remove' : 'Add'} keyframe|At the playhead.|">◆</button><button data-kn="${esc(r.id)}|${i}" aria-label="Next keyframe">▶</button></span></div>
@@ -164,10 +164,29 @@ export function createPsTimeline(app) {
     for (const b of topEl.querySelectorAll('[data-a="del"],[data-a="dup"],[data-a="speed"]')) b.disabled = !sel; }
   /** Drop a selection whose clip is gone (deleted, undone, reordered away). */
   function validSel() { const s0 = st.sel; if (!s0) return null; if (s0.kid && !findKey(s0.kid)) st.sel = null; else if (s0.rowId && s0.rowId !== 'main' && !rowsM.some((r) => r.id === s0.rowId)) st.sel = null; return st.sel; }
+  // ---- a meter layer's bar plots that meter's own reading over the clip, so the row says what the layer does and when
+  const PLOT = { 'win.session': 'peaks', 'win.loud': 'M', 'win.stereo': 'width', 'win.spectrum': 'spec', 'win.spectro': 'spec' };
+  function plotBar(c, kind) {
+    const e = app.clip.current(), D = e && e.ready && e.D, F = D && D.frame, t = tr(), p = P(); if (!t || (kind !== 'peaks' && !(F && F[kind]))) return false;
+    const dpr = Math.min(2, devicePixelRatio || 1), h = ROW - 9, row = rowsM.find((r) => r.id === c.dataset.plot), tot = total(); if (!row) return false;
+    c.style.width = laneW + 'px'; c.style.height = h + 'px'; c.width = Math.round(laneW * dpr); c.height = Math.round(h * dpr);
+    const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = getComputedStyle(c).color;
+    const db = (i, q) => { const f = F.spec[i], v = f && f.length != null ? f[q] : F.spec[i * 61 + q]; return Number.isFinite(v) ? v : -99; };
+    let top = -99; if (kind === 'spec') for (let i = 0; i < D.frames; i++) for (let q = 0; q < 61; q++) top = Math.max(top, db(i, q));   // shaded against the loudest band of the clip
+    const fr = (b) => Math.max(0, Math.min(D.frames - 1, Math.floor(b * t.spb * D.fps)));
+    for (const s of row.bar) for (let x = Math.max(0, Math.ceil(xOf(s.a)) + 2); x < Math.min(laneW, xOf(s.z) - 2); x++) { const b = bOf(x), b2 = bOf(x + 1); if (b < 0 || b > tot) continue;
+      if (kind === 'peaks') { const v = peakAt(t, p.inT + b * t.spb, p.inT + b2 * t.spb); g.globalAlpha = 0.8; g.fillRect(x, h / 2 - v * h / 2, 1, Math.max(1, v * h)); continue; }
+      const i = fr(b);
+      if (kind === 'spec') { for (let k = 0; k < 12; k++) { let v = -99; for (let q = k * 5; q < k * 5 + 5; q++) v = Math.max(v, db(i, q)); g.globalAlpha = 0.95 * Math.max(0, 1 - (top - v) / 36) ** 1.6; g.fillRect(x, h - (k + 1) * h / 12, 1, h / 12); } continue; }
+      const v = Math.max(0, Math.min(1, kind === 'M' ? (F.M[i] + 36) / 32 : F[kind][i])); g.globalAlpha = 0.5; g.fillRect(x, h - v * h, 1, v * h); g.globalAlpha = 0.95; g.fillRect(x, h - v * h, 1, 1.5); }
+    return true;
+  }
+  const peakAt = (t, s0, s1) => { const pk = t.peaks; if (!pk) return 0; const a = Math.max(0, Math.floor(s0 / t.duration * pk.cols)), z = Math.min(pk.cols - 1, Math.max(a, Math.floor(s1 / t.duration * pk.cols))); let v = 0; for (let c = a; c <= z; c++) v = Math.max(v, pk.max[c], -pk.min[c]); return v; };
   // ---- canvases: filmstrip of the film in the main clips, the audio waveform
   function paintCanvases(force) {
     const css = getComputedStyle(document.documentElement), line = css.getPropertyValue('--line-2').trim() || '#444', acc = css.getPropertyValue('--accent').trim() || '#ddd', muted = css.getPropertyValue('--muted').trim() || '#999';
-    const dpr = Math.min(2, devicePixelRatio || 1), mk = $('[data-cv="main"]', rowsEl), au = $('[data-cv="aud"]', rowsEl); const key = [cues.version, st.ppb.toFixed(3), st.scroll.toFixed(3), laneW, cache.size].join('|'); if (!force && key === paintSig) return; paintSig = key;
+    const dpr = Math.min(2, devicePixelRatio || 1), mk = $('[data-cv="main"]', rowsEl), au = $('[data-cv="aud"]', rowsEl); const key = [cues.version, st.ppb.toFixed(3), st.scroll.toFixed(3), laneW, cache.size, (app.clip.current() || {}).ready ? app.clip.current().key : ''].join('|'); if (!force && key === paintSig) return; paintSig = key;
+    for (const c of rowsEl.querySelectorAll('[data-plot]')) plotBar(c, PLOT[c.dataset.plot]);
     for (const [c, h] of [[mk, MAINH], [au, AUDH]]) if (c) { c.style.width = laneW + 'px'; c.style.height = h + 'px'; if (c.width !== Math.round(laneW * dpr)) { c.width = Math.round(laneW * dpr); c.height = Math.round(h * dpr); } const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, laneW, h); }
     const t = tr(), p = P(); if (!t) return;
     if (mk) { const g = mk.getContext('2d'), { W, H } = ASPECTS[p.aspect] || { W: 1080, H: 1920 }, th = MAINH - 4, tw = th * W / H, q = qOf(tw);

@@ -19,7 +19,7 @@ export function createTimeline(app) {
         if (L.Hover) plugins.push(L.Hover.create({ lineColor: css('--fg') || '#e6e6e6', lineWidth: 1, labelBackground: '#161616', labelColor: '#e6e6e6', labelSize: '11px', formatTimeCallback: barLabel }));
         if (false && L.Minimap) plugins.push(L.Minimap.create({ height: 18, waveColor: 'rgba(160,160,160,.35)', progressColor: css('--accent') || '#c8c8c8', overlayColor: 'rgba(200,200,200,.12)', cursorWidth: 0 }));
         const peaks = Array.from(tr.peaks.max, (v, i) => Math.max(v, -tr.peaks.min[i]));
-        ws = L.WaveSurfer.create({ container: host, height: 40, waveColor: 'rgba(160,160,160,.45)', progressColor: css('--accent') || '#c8c8c8', cursorColor: css('--fg') || '#e6e6e6', cursorWidth: 1,
+        ws = L.WaveSurfer.create({ container: host, height: 26, waveColor: 'rgba(160,160,160,.45)', progressColor: css('--accent') || '#c8c8c8', cursorColor: css('--fg') || '#e6e6e6', cursorWidth: 1,
           barWidth: 2, barGap: 1, barRadius: 1, peaks: [peaks], duration: tr.duration, interact: true, dragToSeek: true, autoScroll: true, autoCenter: false, hideScrollbar: false, normalize: false, plugins });
         ws.on('interaction', t => app.actions.seek(t));
         const me = ws; let added = false;
@@ -40,9 +40,9 @@ export function createTimeline(app) {
     const X = t => t / track.duration * cv.clientWidth, T = x => clamp(x / cv.clientWidth) * track.duration;
     fallback = { draw(t) { const dpr = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
       const pr = app.store.project, acc = css('--accent') || '#c8c8c8'; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.font = '10px JetBrains Mono, monospace'; g.textBaseline = 'top';
-      track.bars.forEach((bt, k) => { const x = X(bt); g.fillStyle = k % 4 ? 'rgba(128,128,128,.2)' : 'rgba(128,128,128,.6)'; g.fillRect(x, k % 4 ? 12 : 2, 1, k % 4 ? 6 : 16); if (k % 8 === 0) { g.fillStyle = '#8b8b8b'; g.fillText(String(k + 1), x + 3, 2); } });
-      const mid = 64, hh = 40; for (let x = 0; x < w; x++) { const a = Math.floor(x / w * track.peaks.cols), v = Math.max(track.peaks.max[a], -track.peaks.min[a]), tt = x / w * track.duration; g.fillStyle = tt >= pr.inT && tt <= pr.outT ? acc : 'rgba(128,128,128,.45)'; g.fillRect(x, mid - v * hh, 1, Math.max(1, 2 * v * hh)); }
-      const xi = X(pr.inT), xo = X(pr.outT); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 20, xi, h - 20); g.fillRect(xo, 20, w - xo, h - 20); g.fillStyle = acc; for (const x of [xi, xo]) { g.fillRect(x - 1, 20, 2, h - 20); g.fillRect(x - 5, 20, 10, 14); }
+      track.bars.forEach((bt, k) => { const x = X(bt); g.fillStyle = k % 4 ? 'rgba(128,128,128,.2)' : 'rgba(128,128,128,.6)'; g.fillRect(x, 0, 1, k % 4 ? 3 : h); });
+      const mid = h / 2, hh = mid - 2; for (let x = 0; x < w; x++) { const a = Math.floor(x / w * track.peaks.cols), v = Math.max(track.peaks.max[a], -track.peaks.min[a]), tt = x / w * track.duration; g.fillStyle = tt >= pr.inT && tt <= pr.outT ? acc : 'rgba(128,128,128,.45)'; g.fillRect(x, mid - v * hh, 1, Math.max(1, 2 * v * hh)); }
+      const xi = X(pr.inT), xo = X(pr.outT); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, xi, h); g.fillRect(xo, 0, w - xo, h); g.fillStyle = acc; for (const x of [xi, xo]) { g.fillRect(x - 1, 0, 2, h); g.fillRect(x - 3, h / 2 - 6, 6, 12); }
       g.fillStyle = css('--fg') || '#fff'; g.fillRect(X(t), 0, 1.5, h); } };
     cv.addEventListener('pointerdown', e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, pr = app.store.project; cv.setPointerCapture(e.pointerId); drag = Math.abs(x - X(pr.inT)) < 10 ? 'in' : Math.abs(x - X(pr.outT)) < 10 ? 'out' : 'seek'; if (drag === 'seek') app.actions.seek(T(x)); });
     cv.addEventListener('pointermove', e => { if (!drag) return; const r = cv.getBoundingClientRect(), t = snap(T(e.clientX - r.left), e.shiftKey), pr = app.store.project;

@@ -1051,3 +1051,12 @@ input[type=checkbox],input[type=radio]{accent-color:var(--fg)}
 .coach.slim li.ok{display:none}.coach.slim{width:auto;min-width:0;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 12px}.coach.slim ol{margin:0}.coach.slim .btn{width:auto;margin:0}
 @media (max-width:900px){.layers .layer-list{display:none}}
 @media (max-width:900px){#dock .cuebar{flex-wrap:wrap}}
+
+/* the bigger picture: the song strip is one slim line, the length buttons sit with the transport, meter layers plot their own reading */
+.song{grid-template-columns:minmax(0,1fr);padding-top:6px}#wave{min-height:26px;height:26px}#tlFallback{height:26px}
+.transport{height:44px}.transport .readout{display:none}.transport .songbar{margin-left:8px}
+.ps-plot{position:absolute;left:0;top:4.5px;pointer-events:none;color:var(--fg);opacity:.62}
+.ps-bar.main span{padding:2px 5px;border-radius:2px;background:color-mix(in srgb,#000 72%,transparent);text-shadow:none}
+@media (min-width:901px){body:not(.simple) #studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]){grid-template-rows:minmax(0,1fr) clamp(270px,31.5vh,390px)}}
+@media (max-width:1180px){.transport .songbar{display:none}}
+body.simple .transport .songbar{display:none}
