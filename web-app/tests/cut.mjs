@@ -397,13 +397,60 @@ const hookOf = async () => (await P()).texts.filter((t) => t.ck === 'hook').map(
 ok('templates give their titles roles', (await hookOf()).length > 0);
 await page.click('[data-tab=project]'); await page.keyboard.press('Escape');
 await page.fill('#props input[aria-label=Hook]', 'my own hook'); await page.press('#props input[aria-label=Hook]', 'Enter');
-await page.fill('#props input[aria-label="Call to action"]', 'cop the beat'); await page.press('#props input[aria-label="Call to action"]', 'Enter');
 await page.click('#props button:has-text("Add title")'); await page.fill('#props textarea', 'kept title'); await click('V1', 10);
 await page.click('[data-tab=templates]'); await page.click('.tpl[data-id=flip]');
 let tx = (await P()).texts;
 ok('switching template keeps the hook words and the added title', tx.some((t) => t.ck === 'hook' && t.text === 'my own hook') && tx.some((t) => t.text === 'kept title' && t.own), tx.map((t) => `${t.ck || ''}:${t.text}`).join(' | '));
 ok('thumbnails and Export several use the same words', await ev(() => window.u2cCut.templated('versus').texts.some((t) => t.text === 'my own hook')));
 await page.click('[data-tab=project]');
+
+// structural labels are safe from the supporting line, every title stays in the frame
+await ev(() => window.u2cCut.edit((p) => { p.copy = {}; }));
+await page.click('[data-tab=templates]'); await page.click('.tpl[data-id=flip]'); await page.click('[data-tab=project]'); await page.keyboard.press('Escape');
+await page.fill('#props input[aria-label="Supporting line"]', 'chopped on the 404 at three in the morning with the window open'); await page.press('#props input[aria-label="Supporting line"]', 'Enter');
+const labels = await ev(() => {
+  const app = window.u2cCut, out = { changed: [], outside: [] };
+  for (const t of app.TEMPLATES) {
+    app.applyTemplate(t.id);
+    const v = document.querySelector('#view');
+    for (const q of app.S.p.texts) {
+      if (q.kind || q.own) continue;
+      if (q.role !== 'sub' && q.text !== q.orig) out.changed.push(`${t.id}:${q.orig}->${q.text}`);
+      app.seek(q.at + Math.min(0.5, q.len / 2));
+      const hit = app.S.hits.find((h) => h.id === q.id), [x, y, w, hh] = hit?.box || [-1, 0, 0, 0];
+      if (!(x >= 0 && y >= 0 && x + w <= v.width + 0.5 && y + hh <= v.height + 0.5)) out.outside.push(`${t.id}:${q.text}`);
+    }
+  }
+  return out;
+});
+ok('a typed supporting line never replaces a label, in any template', !labels.changed.length, labels.changed.join(' | '));
+ok('every title box is inside the frame, in every template', !labels.outside.length, labels.outside.join(' | '));
+await ev(() => window.u2cCut.applyTemplate('stems'));
+ok('the Text panel names every title of the template', await ev(() => ['Layer 1', 'Layer 4', 'Full-beat line'].every((n) => document.querySelector(`#props input[aria-label="${n}"]`))));
+ok('one drop count, in words', /· \d+ drops? ·/.test(await page.textContent('#beatcard .meta')), await page.textContent('#beatcard .meta'));
+await ev(() => window.u2cCut.edit((p) => { p.copy = {}; }));
+
+// lyrics that do not fit: half bars, then a warning and a longer section
+await ev(() => window.u2cCut.setSection(0, 4)); await ev(() => window.u2cCut.applyTemplate('cookup')); await ev(() => window.u2cCut.seek(9));
+await page.click('[data-tab=captions]');
+const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n');
+const starts = () => ev(() => window.u2cCut.S.p.captions.map((l) => Math.round((l.s - window.u2cCut.startSec()) / window.u2cCut.spb() * 100) / 100));
+await page.fill('#captions textarea[aria-label=Lyrics]', lines(3)); await page.click('#captions button:has-text("Place on bars")');
+ok('Place on bars starts at the first bar, wherever the playhead is', same(await starts(), [0, 4, 8]), String(await starts()));
+await page.click('#captions button:has-text("From playhead")');
+ok('From playhead starts on the playhead\'s bar, half bars when tight', same(await starts(), [8, 10, 12]), String(await starts()));
+await page.fill('#captions textarea[aria-label=Lyrics]', lines(11)); await page.click('#captions button:has-text("Place on bars")');
+ok('too many lines: says how many run past', /3 of 11 lines run past/.test(await page.textContent('#captions .warn')));
+await page.click('#captions button:has-text("Lengthen to 8 bars")'); await wait(300);
+const long = await ev(() => { const a = window.u2cCut, end = Math.max(...a.S.p.clips.map((c) => c.at + c.len)); return { bars: a.S.p.bars, end, past: a.S.p.captions.filter((l) => l.s >= a.startSec() + a.dur()).length }; });
+ok('lengthening fits them all, picture to the end', long.bars === 8 && long.end === 32 && long.past === 0 && !(await page.isVisible('#captions .warn')), JSON.stringify(long));
+
+// photos push in, and can be held still
+await fixture(); await ev(() => window.u2cCut.seek(25));
+await click('V1', 28); await page.click('[data-tab=props]');
+ok('a photo has a push switch, on by default', (await page.getAttribute('#props .seg[aria-label="Photo push"] button:has-text("On")', 'aria-pressed')) === 'true');
+await page.click('#props .seg[aria-label="Photo push"] button:has-text("Off")');
+ok('photo push off', (await clips('V1')).at(-1).push === false);
 
 // key
 ok('key read from the file name', await ev(() => window.u2cCut.S.p.key === 'A min'), await ev(() => window.u2cCut.S.p.key));
@@ -439,7 +486,8 @@ const titleAt = () => ev(() => { const app = window.u2cCut, v = document.querySe
 let tb = await titleAt();
 await page.mouse.dblclick(tb.x + tb.w / 2, tb.y + tb.h / 2);
 ok('double-click a title in the picture edits it there', await page.isVisible('#frame textarea.inline'));
-await page.keyboard.type('typed on screen'); await shot('08-inline.png'); await page.keyboard.press('Enter');
+await page.keyboard.type('typed on screen'); await shot('08-inline.png');
+ok('the picture does not draw the title being typed', await ev(() => !window.u2cCut.S.hits.some((h) => h.id === window.u2cCut.editing))); await page.keyboard.press('Enter');
 ok('typed on the picture: saved', (await P()).texts.at(-1).text === 'typed on screen' && !(await page.isVisible('#frame textarea.inline')));
 tb = await titleAt(); await shot('09-handles.png');
 await edit('corner handle resizes a title', () => drag({ x: tb.x + tb.w - 1, y: tb.y + tb.h - 1 }, { x: tb.x + tb.w + 40, y: tb.y + tb.h + 20 }), (b, x) => x.texts.at(-1).size > b.texts.at(-1).size);

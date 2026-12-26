@@ -1,7 +1,7 @@
 // Every U2C Cut template, checked without a browser:  node web-app/tests/cut-templates.mjs
 import assert from 'node:assert/strict';
-import { TEMPLATES, buildTemplate, defaultSection, dropBeat } from '../src/cut/templates.js';
-import { clearY } from '../src/cut/render.js';
+import { TEMPLATES, ROLE_NAMES, buildTemplate, defaultSection, dropBeat } from '../src/cut/templates.js';
+import { clearY, drawText } from '../src/cut/render.js';
 
 const video = (id, dur) => ({ id, kind: 'video', dur, hot: [0.5, 3, 6.5, dur - 0.2] });
 const SETS = { 1: [video('a', 12)], 2: [video('a', 12), { id: 'p', kind: 'image', dur: 0, hot: [] }], 4: [video('a', 12), video('b', 2.5), video('c', 40), { id: 'p', kind: 'image', dur: 0, hot: [] }] };
@@ -32,14 +32,15 @@ function check(tpl, ctx, label) {
   for (let b = 0; b < ctx.total; b += 0.25) assert.ok(out.clips.some((c) => b >= c.at && b < c.at + c.len), `${label}: nothing on screen at ${b}`);
   for (const t of out.texts) assert.ok(onGrid(t.at) && onGrid(t.len) && t.len > 0 && t.at >= 0 && t.at + t.len <= ctx.total + 1e-9, `${label}: title "${t.text}" ${t.at}+${t.len}`);
   for (const t of out.texts.filter((q) => !q.kind)) {
-    assert.ok(['hook', 'sub', 'chip', 'cta'].includes(t.role), `${label}: title "${t.text}" has no role`);
+    assert.ok(t.role in ROLE_NAMES, `${label}: title "${t.text}" has no role`);
     assert.ok(t.size >= (t.role === 'hook' ? 84 : 54) && (t.role !== 'hook' || t.size <= 110), `${label}: "${t.text}" ${t.role} at ${t.size} px`);
     assert.ok(t.x >= 0.12 && t.x <= 0.88 && t.y >= 0.15 && t.y <= 0.78, `${label}: "${t.text}" outside the safe zone`);
   }
   assert.equal(out.capStyle.size, 84, `${label}: caption size`);
   if (tpl.id === 'fourup') { // the tiles end on the drop (or on the middle bar line when there is no room for a build)
     const d = ctx.drop >= 4 && ctx.drop <= ctx.total - 4 ? ctx.drop : 4 * Math.floor(ctx.total / 8) || ctx.total / 2;
-    for (const c of out.clips.filter((q) => q.region.startsWith('q'))) assert.equal(c.at + c.len, d, `${label}: tiles end at ${c.at + c.len}, drop ${d}`);
+    for (const region of ['q0', 'q1', 'q2', 'q3']) assert.ok(out.clips.some((q) => q.region === region && q.at === 0), `${label}: ${region} is black at the start`);
+    for (const c of out.clips.filter((q) => q.region.startsWith('q') && !q.dim)) assert.equal(c.at + c.len, d, `${label}: tiles end at ${c.at + c.len}, drop ${d}`);
   }
   runs++;
   return out;
@@ -78,4 +79,22 @@ const H = 1920, cap = [200, 0.68 * H - 60, 600, 120], title = [300, 0.66 * H, 40
 assert.equal(clearY(cap, 0.68, [], H), 0.68);
 const y = clearY(cap, 0.68, [title], H);
 assert.ok((y * H + 60 <= title[1] || y * H - 60 >= title[1] + title[3]) && y * H - 60 >= 0.15 * H && y * H + 60 <= 0.78 * H, `caption still on the title: ${y}`);
+// the free supporting line is one role only, so typed words cannot land on a label
+const all = TEMPLATES.flatMap((tpl) => buildTemplate(tpl.id, { total: 32, drop: 16, spb: 0.4, bpm: 150, key: 'F min', title: 'x', sources: SETS[4] }, 1).texts);
+assert.deepEqual([...new Set(all.filter((t) => t.role === 'sub').map((t) => t.text))], ['wait for the flip']);
+// with photos both halves share every file; with video only they keep one each
+for (const id of ['splitcam', 'versus']) {
+  const used = (sources) => ['top', 'bottom'].map((r) => new Set(buildTemplate(id, { total: 64, drop: 16, spb: 0.4, bpm: 150, key: 'F', title: 'x', sources }, 1).clips.filter((c) => c.region === r && c.at < 63).map((c) => c.src)));
+  const [top, bottom] = used(SETS[4]);
+  assert.equal(new Set([...top, ...bottom]).size, 4, `${id}: a file is never used`);
+  assert.deepEqual(used(SETS[4].slice(0, 3)).map((s) => s.size), [1, 1], `${id}: video only`);
+}
+// no title box leaves the frame, wherever it is put and however long it is
+let px = 0;
+const g = { save() {}, restore() {}, set font(f) { px = parseFloat(f.split(' ')[1]); }, measureText: (s) => ({ width: s.length * px * 0.6 }) };
+for (const [W, H] of [[1080, 1920], [1920, 1080]]) for (const x of [0, 0.19, 0.5, 0.9, 1]) for (const y of [0, 0.5, 1]) for (const align of ['center', 'left'])
+  for (const str of ['A', 'a much longer supporting line that goes on and on '.repeat(3), 'Supercalifragilisticexpialidocious']) for (const size of [54, 260]) {
+    const [bx, by, bw, bh] = drawText(g, W, H, { text: str, style: 'box', size, x, y, align, upper: true }, null, -1, { dry: true });
+    assert.ok(bx >= 0 && by >= 0 && bx + bw <= W + 1e-6 && by + bh <= H + 1e-6, `"${str.slice(0, 12)}" ${size} at ${x},${y}: ${[bx, by, bw, bh].map(Math.round)}`);
+  }
 console.log(`cut templates OK: ${TEMPLATES.length} templates, ${runs} builds`);

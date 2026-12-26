@@ -46,7 +46,7 @@ input[type=range]{accent-color:var(--blue)}
 .asset .x{position:absolute;top:2px;right:2px;background:#000a;border:0;border-radius:3px;cursor:pointer;display:none}.asset:hover .x,.asset .x:focus{display:block}
 .empty{grid-column:1/-1;border:1px dashed #444;border-radius:6px;padding:20px 12px;text-align:center;color:var(--mut)}
 /* templates */
-.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px}
+.tpls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .tpl{background:var(--well);border:1px solid var(--edge);border-radius:4px;padding:4px;cursor:pointer;text-align:left}
 .tpl[aria-pressed=true]{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
 .tpl canvas{width:100%;aspect-ratio:9/16;display:block;background:#000;border-radius:2px}
@@ -54,7 +54,7 @@ input[type=range]{accent-color:var(--blue)}
 /* monitor */
 .stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--well);overflow:hidden}
 .frame{position:relative;line-height:0}
-.inline{position:absolute;background:#000d;color:#fff;border:1px solid var(--blue);border-radius:3px;line-height:1.25;resize:none;padding:4px;font-weight:700;overflow:auto}
+.inline{position:absolute;background:#111;color:#fff;border:1px solid var(--blue);border-radius:3px;line-height:1.25;resize:none;padding:4px;font-weight:700;overflow:auto}
 #view{background:#000;touch-action:none;cursor:default}
 .safe{position:absolute;left:12%;right:12%;top:15%;bottom:22%;border:1px dashed #4b9cf5aa;pointer-events:none}
 .transport{display:flex;align-items:center;gap:2px;padding:4px 10px;border-top:1px solid var(--line)}
@@ -123,3 +123,4 @@ dialog label{display:flex;gap:8px;align-items:center;padding:3px 0}
 .dropzone b{display:block;font-size:20px}.dropzone span{color:var(--mut)}
 .dropzone[hidden]{display:none}
 @media (max-width:900px){html,body{overflow:auto}.work{display:flex;flex-direction:column;height:auto}.split{display:none}.panel{min-height:320px}#monitor{order:-1;height:70vh}#timeline{height:360px}#title{width:120px}.status{display:none}}
+.hint.warn{color:#ffd75e}

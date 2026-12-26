@@ -9,6 +9,11 @@ import { kv } from '../util/idb.js';
 import { slug } from '../util/draw.js';
 import * as M from './model.js';
 import { TEMPLATES, buildTemplate, defaultSection, dropBeat } from './templates.js';
+// the same frame the template panel shows: a moment with the template's own words on it
+const posterBeat = (p, drop) => {
+  const t = p.texts.find((q) => q.role === 'hook') || p.texts.filter((q) => q.role === 'layer' && !q.ref).pop(), after = drop + 0.6;
+  return Math.max(0, Math.min(M.totalBeats(p) - 0.5, t && !(after >= t.at && after < t.at + t.len) ? t.at + t.len - 0.5 : after));
+};
 import { importMedia, kindOf, seek, videoEl } from './media.js';
 import { drawFrame } from './render.js';
 import { createLooks } from './looks.js';
@@ -82,12 +87,12 @@ app.placed = (p, id = p.template) => {
   const lead = TEMPLATES.find((t) => t.id === id)?.lead ?? 1;
   return { ...p, ...defaultSection(S.track, p.bars * S.track.barDur, lead) };
 };
-/** The user's words go back into the new template's titles (by role: hook, sub, chip, cta; a second hook is "hook2"). */
+/** The user's words go back into the new template's titles by role (templates.js ROLE_NAMES; a second one is "layer2"). */
 function words(texts, copy = {}) {
   const seen = {};
   for (const t of [...texts].sort((a, b) => a.at - b.at)) {
     t.def = { style: t.style, size: t.size, x: t.x, y: t.y, upper: t.upper, color: t.color, align: t.align };
-    if (!t.role || t.kind || /\{\w+\}/.test(t.text)) continue;   // live counters keep their own words
+    if (!t.role || t.kind) continue;
     const list = (seen[t.role] ||= []); let i = list.indexOf(t.text); if (i < 0) i = list.push(t.text) - 1;
     t.ck = t.role + (i ? i + 1 : ''); t.orig = t.text;
     if (copy[t.ck] != null) t.text = copy[t.ck];
@@ -305,7 +310,9 @@ function draw() {
   if (work.width !== view.width || work.height !== view.height) { work.width = view.width; work.height = view.height; }
   syncVideos(S.playhead);
   // hit boxes follow the playhead even while the picture waits, so a click never lands on a clip that is gone
-  S.hits = drawFrame(work.getContext('2d'), S.p, S.playhead, env(element), view.width, view.height);
+  // the title being typed on the picture is hidden underneath its edit box
+  const shown = app.editing ? { ...S.p, texts: S.p.texts.filter((t) => t.id !== app.editing) } : S.p;
+  S.hits = drawFrame(work.getContext('2d'), shown, S.playhead, env(element), view.width, view.height);
   // a video that is still seeking has no frame yet: keep the last picture instead of flashing black
   if (!clock.playing && S.p.clips.some((c) => S.playhead >= c.at && S.playhead < c.at + c.len && app.mediaById(c.src)?.kind === 'video' && (element(c).seeking || element(c).readyState < 2))) return;
   vg.drawImage(work, 0, 0);
@@ -335,7 +342,7 @@ app.drawThumbs = async (canvases) => {
   const own = new Map();
   for (const [id, cv] of canvases) {
     if (clock.playing || app.exporting) { app.thumbsDirty = true; break; }
-    const p = app.templated(id), b = Math.min(M.totalBeats(p) - 0.5, dropBeat(S.track, p.startBar, p.bars) + 0.6), sources = new Map();
+    const p = app.templated(id), b = posterBeat(p, dropBeat(S.track, p.startBar, p.bars)), sources = new Map();
     let missing = !p.clips.length;
     for (const c of M.activeAt(p.clips, b)) {
       const m = app.mediaById(c.src); if (!m) continue;

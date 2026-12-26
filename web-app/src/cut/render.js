@@ -28,10 +28,13 @@ function drawClip(g, W, H, c, b, src, p) {
     const sg = small.getContext('2d'), s = Math.max(small.width / sw, small.height / sh);
     sg.filter = 'blur(2px)'; sg.drawImage(src, (small.width - sw * s) / 2, (small.height - sh * s) / 2, sw * s, sh * s);
     if (filter) g.filter = filter;
-    g.drawImage(small, -W * 0.03, -H * 0.03, W * 1.06, H * 1.06); g.filter = 'none'; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 0, W, H);
+    const z = 1.06 * (c.scale || 1); // zoomed about the centre, to bring the subject behind a title
+    g.drawImage(small, W * (1 - z) / 2, H * ((1 - z) / 2 + (c.y || 0)), W * z, H * z); g.filter = 'none'; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 0, W, H);
   } else {
     const fit = c.fit === 'contain' ? Math.min(rw / sw, rh / sh) : Math.max(rw / sw, rh / sh);
-    const s = fit * (c.scale || 1) * (c.punch ? punchAt(b) : 1), w = sw * s, h = sh * s;
+    // a photo is pushed in 5 % over its clip so it does not sit still (c.push false turns it off)
+    const push = src.tagName === 'IMG' && c.push !== false ? 1 + 0.05 * Math.max(0, Math.min(1, (b - c.at) / c.len)) : 1;
+    const s = fit * (c.scale || 1) * (c.punch ? punchAt(b) : 1) * push, w = sw * s, h = sh * s;
     if (filter) g.filter = filter;
     g.drawImage(src, rx + (rw - w) / 2 + (c.x || 0) * rw, ry + (rh - h) / 2 + (c.y || 0) * rh, w, h);
     if (c.dim) { g.filter = 'none'; g.fillStyle = `rgba(0,0,0,${c.dim})`; g.fillRect(rx, ry, rw, rh); } // a held state, never a fade
@@ -71,13 +74,22 @@ export function drawText(g, W, H, t, colorOf = null, boxOf = -1, { dry = false, 
   font(); g.textBaseline = 'middle'; g.textAlign = 'left';
   const str = t.upper ? String(t.text).toUpperCase() : String(t.text), words = str.split(/\s+/).filter(Boolean);
   // 12-88 % of the width, box padding included: a word too long for that shrinks the block
-  const left = t.align === 'left', x0 = left ? Math.min(W * 0.6, Math.max(W * 0.12, t.x * W)) : t.x * W, room = left ? W * 0.88 - x0 : W * 0.76;
+  const left = t.align === 'left'; let x0 = left ? Math.min(W * 0.6, Math.max(W * 0.12, t.x * W)) : t.x * W, room = left ? W * 0.88 - x0 : W * 0.76;
   const pad = () => (boxed ? px * 0.7 : 0);
   const widest = Math.max(0, ...words.map((w) => g.measureText(w).width)) + pad();
   if (widest > room) { px *= room / widest; font(); }
-  const rows = balanced(g, words, room - pad()), lh = px * (t.style === 'editorial' ? 1.08 : hand ? 1 : 1.28), sp = g.measureText(' ').width;
-  const bw = Math.max(0, ...rows.map((r) => r.w)), bh = rows.length * lh, top = t.y * H - bh / 2;
-  const box = [left ? x0 : x0 - bw / 2 - px * 0.35, top, bw + px * 0.7, bh];
+  let rows, lh, sp, bw, bh;
+  const lay = () => {
+    rows = balanced(g, words, room - pad()); lh = px * (t.style === 'editorial' ? 1.08 : hand ? 1 : 1.28); sp = g.measureText(' ').width;
+    bw = Math.max(0, ...rows.map((r) => r.w)); bh = rows.length * lh;
+  };
+  lay();
+  while (bh > H * 0.9 && px > 6) { px *= 0.9; font(); lay(); } // never taller than the frame
+  // wherever the title was put, its box stays inside the frame (3 % at the sides, 2 % top and bottom)
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), wide = bw + px * 0.7, at = left ? x0 : x0 - wide / 2;
+  const bx = clamp(at, W * 0.03, W * 0.97 - wide), top = clamp(t.y * H - bh / 2, H * 0.02, H * 0.98 - bh);
+  x0 += bx - at;
+  const box = [bx, top, wide, bh];
   if (dry) { g.restore(); return box; }
   rows.forEach((row, r) => {
     let x = left ? x0 + (boxed ? px * 0.35 : 0) : x0 - row.w / 2; const y = top + r * lh + lh / 2;
@@ -88,7 +100,7 @@ export function drawText(g, W, H, t, colorOf = null, boxOf = -1, { dry = false, 
     for (const q of row.l) {
       if (q.i === boxOf) { g.fillStyle = accent; g.beginPath(); g.roundRect(x - px * 0.14, y - lh * 0.46, q.ww + px * 0.28, lh * 0.92, px * 0.16); g.fill(); }
       const fill = q.i === boxOf ? (dark(accent) ? '#ffffff' : '#0b0b0b') : colorOf ? colorOf(q.i) : t.style === 'pill' && t.color === '#ffffff' ? '#101010' : t.color;
-      const line = { outline: 0.16, none: 0.16, native: 0.11, hand: 0.1 }[t.style];
+      const line = { outline: 0.16, none: 0.16, native: 0.14, hand: 0.1, editorial: 0.1 }[t.style];
       if (line && q.i !== boxOf) { g.lineJoin = 'round'; g.strokeStyle = '#000'; g.lineWidth = px * line; g.strokeText(q.word, x, y); }
       if (t.style === 'clean' || t.style === 'editorial') { g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = px * 0.3; }
       g.fillStyle = fill; g.fillText(q.word, x, y); g.shadowBlur = 0;

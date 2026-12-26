@@ -1,7 +1,7 @@
 // Left: project bin and templates. Right: Properties (follows the selection) and Captions.
 // Also the program monitor's direct manipulation, the resizable panel edges and the tabs.
 import { ASPECTS, uid } from './model.js';
-import { TEMPLATES, defaultSection } from './templates.js';
+import { TEMPLATES, ROLE_NAMES, defaultSection, dropStarts } from './templates.js';
 import { groupWords, fromText, fromSrt, fromLrc, toSrt, spread } from './lyricsmodel.js';
 import { transcribe } from './lyrics.js';
 import { saveFile } from '../export/save.js';
@@ -63,8 +63,8 @@ export function createPanels(app) {
 
   // ---- project bin
   function beatcard() {
-    const box = $('#beatcard'), tr = S.track; box.innerHTML = '';
-    box.append(h(`<b title="${esc(S.beat?.name || '')}">${esc(S.beat ? S.beat.name : 'Demo beat (synthesised)')}</b>`), h(`<div class="meta">${esc(app.key())} · ${timecode(tr.duration).slice(0, 5)} · ${tr.song.phrases.filter((q) => q.label === 'drop').length} drop(s) · bars ${S.p.startBar + 1}–${S.p.startBar + S.p.bars}</div>`));
+    const box = $('#beatcard'), tr = S.track, drops = dropStarts(tr.song).length; box.innerHTML = '';
+    box.append(h(`<b title="${esc(S.beat?.name || '')}">${esc(S.beat ? S.beat.name : 'Demo beat (synthesised)')}</b>`), h(`<div class="meta">${esc(app.key())} · ${timecode(tr.duration).slice(0, 5)} · ${drops} drop${drops === 1 ? '' : 's'} · bars ${S.p.startBar + 1}–${S.p.startBar + S.p.bars}</div>`));
     const cv = document.createElement('canvas'); cv.width = 320; cv.height = 26; const g = cv.getContext('2d'), P = tr.peaks;
     const paint = (a, b) => { g.clearRect(0, 0, 320, 26); for (let x = 0; x < 320; x++) { const c = Math.floor(x / 320 * P.cols), v = Math.max(P.max[c], -P.min[c]); g.fillStyle = x / 320 >= a && x / 320 < b ? '#4b9cf5' : '#555'; g.fillRect(x, 13 - v * 12, 1, v * 24); } };
     paint(app.startSec() / tr.duration, (app.startSec() + app.dur()) / tr.duration);
@@ -152,7 +152,7 @@ export function createPanels(app) {
   function clipProps(box, clips) {
     const c = clips[0], m = app.mediaById(c.src), all = (fn) => (v) => S.p.clips.filter((q) => S.sel.has(q.id)).forEach((q) => fn(q, v));
     const name = m ? m.name : 'U2C ' + String(c.src).slice(5).toUpperCase();
-    const motion = section('Motion', clips.length > 1 ? `${clips.length} clips` : esc(name), m ? () => { into(); app.edit(() => all((q) => Object.assign(q, { scale: 1, x: 0, y: 0, fit: 'cover', region: 'full', punch: false, mono: false, dim: 0 }))()); } : null);
+    const motion = section('Motion', clips.length > 1 ? `${clips.length} clips` : esc(name), m ? () => { into(); app.edit(() => all((q) => Object.assign(q, { scale: 1, x: 0, y: 0, fit: 'cover', region: 'full', punch: false, mono: false, dim: 0, push: true }))()); } : null);
     if (m) motion.append(
       hot('Scale', c.scale * 100, { min: 20, max: 500, unit: ' %', set: all((q, v) => (q.scale = v / 100)) }),
       hot('Position X', c.x * 100, { min: -100, max: 100, set: all((q, v) => (q.x = v / 100)) }),
@@ -160,6 +160,7 @@ export function createPanels(app) {
       seg('Fit', c.fit, [['cover', 'Fill'], ['contain', 'Fit']], all((q, v) => (q.fit = v))),
       seg('Layout', c.region, [['full', 'Full'], ['top', 'Top'], ['bottom', 'Bottom'], ['upper', 'Upper'], ['card', 'Card'], ['backdrop', 'Blur']], all((q, v) => (q.region = v))),
       seg('Beat punch', c.punch, [[false, 'Off'], [true, 'On']], all((q, v) => (q.punch = v))),
+      ...(m.kind === 'image' ? [seg('Photo push', c.push !== false, [[true, 'On'], [false, 'Off']], all((q, v) => (q.push = v)))] : []),
       seg('Black & white', c.mono, [[false, 'Off'], [true, 'On']], all((q, v) => (q.mono = v))),
       hot('Darken', (c.dim || 0) * 100, { min: 0, max: 100, unit: ' %', set: all((q, v) => (q.dim = v / 100)) }));
     if (!m) motion.append(h('<p class="hint">A studio look, drawn full frame from the audio. Split, trim or move it like any clip.</p>'));
@@ -210,13 +211,17 @@ export function createPanels(app) {
       hot('First bar', p.startBar + 1, { min: 1, max: S.track.bars.length - p.bars + 1, live: false, set: (v) => setSection(Math.round(v) - 1, S.p.bars, false, true) }),
       row(button('Jump to the drop', jump), button('Add title', () => app.addTitle())));
     const words = section('Text', 'kept across templates', () => app.edit((q) => { q.copy = {}; for (const t of q.texts) if (t.ck) t.text = t.orig; }));
-    const info = p.texts.some((t) => t.ck === 'sub') || !p.texts.some((t) => t.ck === 'chip') ? 'sub' : 'chip';
-    for (const [k, label] of [['hook', 'Hook'], [info, 'Info'], ['cta', 'Call to action']]) {
-      const t = p.texts.find((q) => q.ck === k), r = h(`<div class="prop"><label>${label}</label><input class="field" aria-label="${label}" value="${esc(t ? t.text : p.copy?.[k] || '')}" placeholder="Not in this template"></div>`);
+    // one field for every title this template has, named for what it is
+    const found = new Map();
+    for (const t of [...p.texts].sort((a, b) => a.at - b.at)) if (t.ck && !found.has(t.ck)) found.set(t.ck, t);
+    const order = Object.keys(ROLE_NAMES), many = (role) => [...found.values()].filter((t) => t.role === role).length > 1;
+    for (const [k, t] of [...found].sort((a, b) => order.indexOf(a[1].role) - order.indexOf(b[1].role))) {
+      const label = ROLE_NAMES[t.role] + (many(t.role) ? ` ${k.slice(t.role.length) || 1}` : ''), r = h(`<div class="prop"><label>${label}</label><input class="field" aria-label="${label}" value="${esc(t.text)}"></div>`);
       r.lastElementChild.onchange = (e) => { e.target.blur(); app.setCopy(k, e.target.value); };
       r.lastElementChild.onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
       words.append(r);
     }
+    if (!found.size) words.append(h('<p class="hint">This template has no titles of its own.</p>'));
     const c = section('Colour', 'whole sequence', () => app.edit((q) => { q.grade = { bright: 1, contrast: 1, sat: 1 }; }));
     for (const [k, label] of [['bright', 'Exposure'], ['contrast', 'Contrast'], ['sat', 'Saturation']]) c.append(hot(label, p.grade[k] * 100, { min: 0, max: 200, unit: ' %', set: (v) => (S.p.grade[k] = v / 100) }));
     box.append(s, words, c, h('<p class="hint">Select a clip or a title to edit it. Drag it in the picture to move it, drag a corner to resize, double-click a title to type.</p>'));
@@ -230,6 +235,33 @@ export function createPanels(app) {
   // ---- captions
   let busy = '', tap = null, pasted = '', model = 'onnx-community/whisper-base_timestamped', language = 'en', capSource = 'beat';
   const setCaptions = (lines) => app.edit((p) => { p.captions = lines; p.capStyle.on = true; });
+  // pasted lyrics: a bar a line, half a bar when that is what it takes to fit the section
+  let overflow = null;
+  const lineIds = () => S.p.captions.map((l) => l.id).join();
+  function placeLyrics(first) {
+    const n = pasted.split(/\n+/).filter((l) => l.trim()).length, room = S.p.bars - first, beats = n <= room ? 4 : 2;
+    setCaptions(fromText(pasted, app.startSec() + first * 4 * app.spb(), app.spb(), beats, S.p.capStyle.words));
+    const past = Math.max(0, n - room * 4 / beats);
+    overflow = past ? { ids: lineIds(), n, past, first } : null;
+    captions();
+    app.status(past ? `${past} of ${n} lines run past the end of the section.` : `${n} line${n === 1 ? '' : 's'} placed from bar ${first + 1}, ${beats === 4 ? 'one bar' : 'half a bar'} each.`);
+  }
+  /** The next section length that holds them all, else the longest there is. */
+  const longer = () => {
+    const can = [2, 4, 8, 16, 32].filter((k) => k > S.p.bars && k <= S.track.bars.length);
+    return can.find((k) => (k - overflow.first) * 2 >= overflow.n) || can.pop();
+  };
+  function lengthen(bars) {
+    const bare = (p) => JSON.stringify([p.clips, p.texts], (k, v) => (['id', 'def', 'ck', 'orig', 'ref'].includes(k) ? undefined : v));
+    const untouched = bare(S.p) === bare(app.templated(S.p.template)), end = app.total(), { first } = overflow;
+    setSection(S.p.startBar, bars, false, null);
+    // cuts nobody changed are rebuilt for the longer section; edited ones have their last clips run on to the new end
+    app.edit((p) => {
+      if (untouched) return Object.assign(p, app.templated(p.template));
+      for (const c of [...p.clips, ...p.texts]) if (c.at + c.len >= end - 1e-6) c.len = app.total() - c.at;
+    });
+    placeLyrics(first);
+  }
   async function runTranscribe() {
     const sel = S.p.clips.find((c) => S.sel.has(c.id)), m = sel && app.mediaById(sel.src);
     let buffer, from, to, map;
@@ -278,9 +310,15 @@ export function createPanels(app) {
     const area = h(`<textarea class="field" rows="4" placeholder="Paste lyrics here" aria-label="Lyrics">${esc(pasted)}</textarea>`);
     area.oninput = () => (pasted = area.value);
     own.append(area, row(
-      button('Place on bars', () => { if (pasted.trim()) { document.activeElement.blur(); setCaptions(fromText(pasted, app.startSec() + Math.floor(S.playhead / 4) * 4 * app.spb(), app.spb(), 4, S.p.capStyle.words)); } }),
+      button('Place on bars', () => { if (pasted.trim()) { document.activeElement?.blur(); placeLyrics(0); } }),
+      button('From playhead', () => { if (pasted.trim()) { document.activeElement?.blur(); placeLyrics(Math.floor(S.playhead / 4)); } }),
       button(tap ? `Tap line ${tap.i + 1} of ${tap.lines.length}` : 'Tap to time', () => tapLine(), tap ? 'primary' : ''),
       filePick('Import .srt / .lrc', '.srt,.lrc,.vtt', importLyrics)));
+    if (overflow && overflow.ids === lineIds()) {
+      const k = longer();
+      own.append(h(`<p class="hint warn" role="status">${overflow.past} of ${overflow.n} lines run past the end of the section.${k ? '' : ' The section cannot get longer.'}</p>`));
+      if (k) own.append(row(button(`Lengthen to ${k} bars`, () => lengthen(k), 'primary')));
+    }
     if (tap) own.append(h('<p class="hint">Press the button (or Enter) when each line starts. Esc cancels.</p>'), h(`<p class="hint">Next: ${esc(tap.lines[tap.i])}</p>`));
 
     const style = section('Caption style', '', () => app.edit((q) => { q.capStyle = { preset: 'highlight', y: 0.68, size: 64, upper: true, offset: 0, words: 4, on: true }; q.captions = groupWords(q.captions.flatMap((l) => l.words), 4); }));
@@ -393,10 +431,12 @@ export function createPanels(app) {
     Object.assign(a.style, { left: left + 'px', top: by * k - 4 + 'px', width: w + 'px', height: Math.max(34, bh * k + 8) + 'px', fontSize: Math.max(12, Math.min(34, t.size * k * Math.min(view.width, view.height) / 1080)) + 'px', textAlign: t.align === 'left' ? 'left' : 'center' });
     const before = JSON.stringify(S.p);
     app.begin(); $('#frame').append(a); a.focus(); a.select();
+    app.editing = t.id; app.draw();
     let done = false;
     const close = (cancel) => {
-      if (done) return; done = true; a.remove();
+      if (done) return; done = true; a.remove(); app.editing = null;
       if (cancel) { S.p = JSON.parse(before); app.commit(); } else { const q = S.p.texts.find((v) => v.id === t.id); if (q) app.settleText(S.p, q); app.commit(); }
+      app.draw();
     };
     a.oninput = () => { const q = S.p.texts.find((v) => v.id === t.id); if (q) { app.setText(S.p, q, a.value); app.draw(); app.timeline.render(); } };
     a.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); close(false); } else if (ev.key === 'Escape') { ev.preventDefault(); close(true); } };
