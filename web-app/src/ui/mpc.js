@@ -31,14 +31,13 @@ export function createMpc(app) {
   const midi = (m) => { if (m && m.on) play(padForNote(m.note), m.vel || 0.8); };
   // ---- UI
   const el = document.createElement('div'); el.id = 'u2cMpc';
-  el.style.cssText = 'position:fixed;left:6px;top:46%;z-index:9000;font:12px/1.3 ui-monospace,monospace;background:#111e;color:#eee;border:1px solid #555;border-radius:8px;padding:6px 8px;backdrop-filter:blur(6px);user-select:none';
-  document.body.appendChild(el);
+  (document.getElementById('layers') || document.body).appendChild(el);   // docked at the foot of the left rail: it never covers the picture or the timeline
   const esc = (x) => String(x).replace(/[<>&"]/g, '');
   function render() {
     const p = pads[sel];
-    el.innerHTML = `<div style="display:flex;gap:8px;align-items:center;cursor:pointer" data-h><b>MPC</b><span style="opacity:.6">${collapsed ? 'drop sounds here' : 'drop sounds on a pad'}</span><span style="margin-left:auto" data-t>${collapsed ? '▸' : '▾'}</span></div>` + (collapsed ? '' :
-      `<div data-g style="display:grid;grid-template-columns:repeat(4,58px);gap:4px;margin-top:6px">${pads.map((q, i) => `<button data-p="${i}" title="${KEYS[i].toUpperCase()}" style="height:44px;cursor:pointer;border-radius:5px;border:${i === sel ? '2px solid #fff' : '1px solid #666'};background:${q.blob ? (q.color || padColor(i)) + '55' : '#ffffff0d'};color:#fff;font:10px ui-monospace,monospace;overflow:hidden;padding:2px"><span style="opacity:.55">${KEYS[i].toUpperCase()}</span><br>${esc(q.name)}</button>`).join('')}</div>
-      <div style="display:flex;gap:4px;margin-top:6px;align-items:center"><input data-n value="${esc(p.name)}" placeholder="name" size="8"><input type="color" data-c value="${hex(p.color || padColor(sel))}" style="width:22px;height:22px;padding:0;border:0"><select data-x title="Pulse target">${TARGETS.map((t) => `<option${t === p.target ? ' selected' : ''}>${t}</option>`).join('')}</select><button data-k title="Clear this pad">×</button></div>`);
+    el.innerHTML = `<button class="mpc-h" data-h aria-expanded="${!collapsed}"><b>Pads</b><span>${collapsed ? 'Drop sounds here' : 'Drop a sound on a pad'}</span><i aria-hidden="true"></i></button>` + (collapsed ? '' :
+      `<div class="mpc-g" data-g>${pads.map((q, i) => `<button data-p="${i}" title="Key ${KEYS[i].toUpperCase()}" class="${i === sel ? 'on' : ''}${q.blob ? ' full' : ''}" style="--pc:${q.color || padColor(i)}"><kbd>${KEYS[i].toUpperCase()}</kbd><span>${esc(q.name)}</span></button>`).join('')}</div>
+      <div class="mpc-e"><input class="inp" data-n value="${esc(p.name)}" placeholder="Pad name" aria-label="Pad name"><input type="color" data-c value="${hex(p.color || padColor(sel))}" aria-label="Pad colour"><select class="inp" data-x title="Pulse target" aria-label="Pulse target">${TARGETS.map((t) => `<option${t === p.target ? ' selected' : ''}>${t}</option>`).join('')}</select><button class="btn small" data-k title="Clear this pad">Clear</button></div>`);
   }
   function flash(i) { const b = el.querySelector(`[data-p="${i}"]`); if (b) { b.style.filter = 'brightness(2)'; setTimeout(() => { b.style.filter = ''; }, 90); } }
   el.addEventListener('click', (e) => {

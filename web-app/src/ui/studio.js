@@ -27,9 +27,9 @@ export function createStudio(app) {
   function buildSafe() { const a = P().aspect, Z = SAFE[a], { W, H } = ASPECTS[a], pc = (v, d) => (v / d * 100) + '%';
     $('#safe').innerHTML = Z.zones.map((z) => `<i style="left:${pc(z.x, W)};top:${pc(z.y, H)};width:${pc(z.w, W)};height:${pc(z.h, H)}">${z.label}</i>`).join('') +
       `<b class="rel" style="left:${pc(Z.relaxed.x0, W)};top:${pc(Z.relaxed.y0, H)};width:${pc(Z.relaxed.x1 - Z.relaxed.x0, W)};height:${pc(Z.relaxed.y1 - Z.relaxed.y0, H)}"></b><b style="left:${pc(Z.hard.x0, W)};top:${pc(Z.hard.y0, H)};width:${pc(Z.hard.x1 - Z.hard.x0, W)};height:${pc(Z.hard.y1 - Z.hard.y0, H)}"></b>`; }
-  function setAspectUI() { $$('#aspectSeg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.a === P().aspect)); $('#metaLine').textContent = `${ASPECTS[P().aspect].label} · ${P().export.fps} fps · ${ASPECTS[P().aspect].platform}`; }
+  function setAspectUI() { $$('#aspectSeg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.a === P().aspect)); $('#metaLine').textContent = `${ASPECTS[P().aspect].label} · ${P().export.fps} fps`; $('#metaLine').title = ASPECTS[P().aspect].platform; }
   function readouts() { const tr = track(); if (!tr) return; const p = P(), len = p.outT - p.inT, sb = Math.round((p.inT - tr.t0) / tr.barDur) - tr.song.startIdx + 1;
-    $('#readout').innerHTML = `<span>song bar <b>${sb}</b></span><span>len <b>${len.toFixed(1)} s · ${Math.round(len / tr.barDur)} bars</b></span><span><b>${Math.round(tr.bpm * 100) / 100}</b> bpm</span>`;
+    $('#readout').innerHTML = `<span>length <b>${len.toFixed(1)} s, ${Math.round(len / tr.barDur)} bars</b></span><span>in <b>${fmtTC(p.inT)}</b></span><span>out <b>${fmtTC(p.outT)}</b></span>`; $('#readout').title = `Starts at song bar ${sb}`;
     $('#lgCounts').textContent = `${fmtTC(p.inT)} → ${fmtTC(p.outT)} · drag the region or pick a length`; }
   // ---- v27 FREE TRANSFORM (Photoshop): click a window on the preview (or its row in Layers) -> a transform box with 8 handles.
   // Drag the body = move, a corner / edge = resize (Shift keeps the proportions, Alt resizes from the centre, Ctrl / Cmd while

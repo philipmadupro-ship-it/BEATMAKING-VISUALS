@@ -24,13 +24,12 @@ export function planFor(c = {}) {
 }
 export function showCard(app, onApply, saved = {}) {
   const el = document.createElement('div'); el.id = 'u2cLiveCard';
-  el.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:#000a;font:14px/1.45 system-ui,sans-serif;color:#eee';
-  const opt = (name, list, cur) => list.map(([v, l]) => `<label style="display:block;margin:2px 0"><input type="radio" name="${name}" value="${v}"${v === cur ? ' checked' : ''}> ${l}</label>`).join('');
-  el.innerHTML = `<form style="background:#161616;border:1px solid #666;border-radius:12px;padding:22px 26px;min-width:min(520px,92vw);max-height:90vh;overflow:auto"><h2 style="margin:0 0 4px;font-size:20px">Live setup</h2><p style="margin:0 0 14px;opacity:.7">How U2C Studio looks while you work in the DAW. Change it any time in the panel.</p>
-    <fieldset style="border:0;padding:0;margin:0 0 12px"><legend style="font-weight:600;margin-bottom:4px">Presentation</legend>${opt('presentation', PRESENTATIONS, saved.presentation || 'reader')}</fieldset>
-    <fieldset style="border:0;padding:0;margin:0 0 12px"><legend style="font-weight:600;margin-bottom:4px">Motion</legend><label style="display:block"><input type="checkbox" name="camera"${saved.camera === false ? '' : ' checked'}> Camera moves between windows</label><label style="display:block"><input type="checkbox" name="follow"${saved.follow === false ? '' : ' checked'}> Follow the DAW beats</label></fieldset>
-    <fieldset style="border:0;padding:0;margin:0 0 16px"><legend style="font-weight:600;margin-bottom:4px">Start</legend>${opt('start', [['blank', 'Blank: black until the DAW plays, then it starts'], ['preview', 'Preview now: loop the intro without the DAW']], saved.start || 'blank')}</fieldset>
-    <div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" data-skip style="padding:8px 14px;cursor:pointer">Skip</button><button type="submit" style="padding:8px 18px;cursor:pointer;font-weight:600">Start</button></div></form>`;
+  const opt = (name, list, cur) => list.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}"${v === cur ? ' checked' : ''}> ${l}</label>`).join('');
+  el.innerHTML = `<form class="lc"><h2>Live setup</h2><p>How U2C Studio looks while you work in the DAW. Change it any time in the panel.</p>
+    <fieldset><legend>Presentation</legend>${opt('presentation', PRESENTATIONS, saved.presentation || 'reader')}</fieldset>
+    <fieldset><legend>Motion</legend><label><input type="checkbox" name="camera"${saved.camera === false ? '' : ' checked'}> Camera moves between windows</label><label><input type="checkbox" name="follow"${saved.follow === false ? '' : ' checked'}> Follow the DAW beats</label></fieldset>
+    <fieldset><legend>Start</legend>${opt('start', [['blank', 'Blank: black until the DAW plays, then it starts'], ['preview', 'Preview now: loop the intro without the DAW']], saved.start || 'blank')}</fieldset>
+    <div class="lc-f"><button class="btn" type="button" data-skip>Skip</button><button class="btn primary" type="submit">Start</button></div></form>`;
   document.body.appendChild(el);
   const done = (c) => { el.remove(); onApply(c); };
   el.querySelector('[data-skip]').onclick = () => done(null);

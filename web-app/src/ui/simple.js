@@ -19,7 +19,7 @@ export function createSimpleMode(app) {
   const top = $('#wsSeg') || $('#projBtn'); const sw = document.createElement('label'); sw.className = 'tog modesw'; sw.dataset.tip = 'Pro mode|Shows every Premiere-level panel: Text, Meta and Beat tabs, Markers, raw properties, graph and cue-sheet tools. Off = the simple editor.|';
   sw.innerHTML = '<span class="sw"><input type="checkbox" role="switch" id="proMode" aria-label="Pro mode"><i aria-hidden="true"></i></span> Pro'; top.parentElement.insertBefore(sw, top);
   for (const [id, txt] of Object.entries(HELP)) { const el = document.getElementById(id); if (!el || el.querySelector(':scope > .pane-help')) continue; const p = document.createElement('p'); p.className = 'pane-help'; p.textContent = txt; el.prepend(p); }
-  const rename = (sel, simple, full) => { const el = $(sel); if (el) el.textContent = pro ? full : simple; };
+  const rename = (sel, simple, full) => { const el = $(sel + ' span'); if (el) el.textContent = pro ? full : simple; };
   function apply() {
     document.body.classList.toggle('simple', !pro); $('#proMode').checked = pro;
     rename('#tab-inspect', 'Edit', 'Inspect');

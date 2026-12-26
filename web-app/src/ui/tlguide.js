@@ -13,14 +13,14 @@ export function createTimelineGuide(app) {
   const dock = $('#dock'), wrap = $('.cuewrap'); if (!dock || !wrap) return null;
   const bar = document.createElement('div'); bar.className = 'tl-guide'; bar.setAttribute('aria-live', 'polite');
   bar.innerHTML = `<span class="tg-msg"></span><span class="tg-add" role="group" aria-label="Add to the timeline at the playhead"><button data-add="stop" data-tip="+ Camera visit|The camera travels to the hero card at the playhead (change the window in Look → Shot order or the floating toolbar).|">+ Camera</button><button data-add="text" data-tip="+ Text|A line of big type for one bar at the playhead.|">+ Text</button><button data-add="fxlib" aria-haspopup="menu" aria-expanded="false" data-tip="+ Effect|The Effects library: negative, flash, zoom pulse, shake, blur, glow, tint, RGB offset. Added at the playhead.|">+ Effect</button><button data-add="mark" data-tip="+ Marker|A named marker at the playhead (M).|">+ Marker</button></span><button class="tg-how" aria-expanded="false" data-tip="How the timeline works|The six gestures, in one card.|">How it works</button>`;
-  wrap.parentElement.insertBefore(bar, wrap);
+  const tools = $('#dock .cuebar .inrow'); if (tools) tools.append(bar); else wrap.parentElement.insertBefore(bar, wrap);   // one tools row: the add buttons sit with undo and snap
   const card = document.createElement('div'); card.className = 'tg-card'; card.hidden = true; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', 'How the timeline works');
   card.innerHTML = `<div class="tg-card-h"><b>How the timeline works</b><button class="ib sm tg-x" aria-label="Close">×</button></div><p class="tg-lead">Time runs left to right (bars of the beat). Each row is a track; each block on it is something that happens. Click the ruler to move the playhead; the preview shows that moment.</p>
     <ul>${GEST.map(([n, d, p]) => `<li><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${p}"/></svg><b>${n}</b><span>${d}</span></li>`).join('')}</ul>
     <p class="tg-lead">The tracks: <b>Intro</b> (built for you) · <b>Camera</b> (window visits) · <b>Text</b> · <b>Effects</b>. Pro mode shows every other track.</p>`;
   dock.append(card);
   const msg = bar.querySelector('.tg-msg'), how = bar.querySelector('.tg-how');
-  const say = (h) => { msg.innerHTML = h; };
+  const say = (h) => { msg.innerHTML = h; msg.title = msg.textContent; };
   const idle = () => say('<b>Tip</b> · drag a block to move it · drag its edge to change its length · double-click a track to add · click a block to edit it');
   function describe(h) { const T = app.cuetl; if (!h || !T) return idle();
     const row = h.row, lane = row ? (row.summary ? row.group : row.lane === 'custom' ? 'custom' : row.lane) : null;

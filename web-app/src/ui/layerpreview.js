@@ -11,8 +11,7 @@ export function createLayerPreview(app) {
   let st = { open: false, collapsed: false, x: 14, y: 90, solo: '' }; try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (_) {} };
   const el = document.createElement('div'); el.id = 'u2cLayerPreview'; el.hidden = true;
-  el.style.cssText = 'position:fixed;z-index:9500;width:196px;max-height:70vh;font:11px/1.3 ui-monospace,monospace;background:#111e;color:#eee;border:1px solid #555;border-radius:8px;backdrop-filter:blur(6px);display:flex;flex-direction:column';
-  el.innerHTML = '<div data-h style="cursor:move;padding:5px 8px;display:flex;gap:6px;align-items:center;user-select:none"><b>Layers</b><span style="opacity:.55">preview</span><span style="margin-left:auto;cursor:pointer" data-c title="Collapse">▾</span><span style="cursor:pointer" data-x title="Close">×</span></div><div data-list style="overflow:auto;padding:0 8px 8px;display:grid;gap:6px"></div>';
+  el.innerHTML = '<div class="lp-h" data-h><b>Layers</b><button class="ib sm" data-c aria-label="Collapse" title="Collapse"></button><button class="ib sm" data-x aria-label="Close" title="Close">×</button></div><div data-list></div>';
   document.body.appendChild(el);
   const list = el.querySelector('[data-list]'), tiles = new Map(); let timer = 0, lastSig = '', force = true;
   const place = () => { el.style.left = Math.max(0, Math.min(innerWidth - 60, st.x)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 40, st.y)) + 'px'; };
@@ -30,15 +29,15 @@ export function createLayerPreview(app) {
   function build() {
     const E = entries(), sig = E.map((e) => e.id).join(); if (sig === build.sig) return; build.sig = sig; list.innerHTML = ''; tiles.clear();
     for (const e of E) {
-      const row = document.createElement('div'); row.dataset.lid = e.id; row.style.cssText = 'display:grid;gap:2px';
-      const cv = document.createElement('canvas'); cv.width = TILE_W; cv.height = 90; cv.style.cssText = 'width:100%;background:#000;border:1px solid #444;border-radius:4px;cursor:pointer;display:block';
-      const bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:6px;align-items:center';
-      bar.innerHTML = `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${String(e.label).replace(/[<>&]/g, '')}</span>` + (e.kind === 'win' ? '<button data-eye title="Show / hide" style="cursor:pointer">eye</button><button data-solo title="Solo" style="cursor:pointer">solo</button>' : '');
+      const row = document.createElement('div'); row.dataset.lid = e.id;
+      const cv = document.createElement('canvas'); cv.width = TILE_W; cv.height = 90;
+      const bar = document.createElement('div'); bar.className = 'lp-b';
+      bar.innerHTML = `<span>${String(e.label).replace(/[<>&]/g, '')}</span>` + (e.kind === 'win' ? '<button class="btn tiny" data-eye title="Show or hide">Hide</button><button class="btn tiny" data-solo title="Show only this layer">Solo</button>' : '');
       row.append(cv, bar); list.appendChild(row); tiles.set(e.id, { e, cv, row, g: cv.getContext('2d') });
     }
     force = true;
   }
-  function paintBtns() { for (const [id, t] of tiles) if (t.e.kind === 'win') { const eye = t.row.querySelector('[data-eye]'), so = t.row.querySelector('[data-solo]'); eye.style.opacity = visOf(id) ? 1 : 0.4; eye.textContent = visOf(id) ? 'eye' : 'off'; so.style.background = st.solo === id ? '#fa4' : ''; so.style.color = st.solo === id ? '#000' : ''; } }
+  function paintBtns() { for (const [id, t] of tiles) if (t.e.kind === 'win') { const eye = t.row.querySelector('[data-eye]'), so = t.row.querySelector('[data-solo]'); eye.textContent = visOf(id) ? 'Hide' : 'Show'; so.setAttribute('aria-pressed', String(st.solo === id)); } }
   const inView = (t) => { const a = t.row.getBoundingClientRect(), b = list.getBoundingClientRect(); return a.bottom > b.top && a.top < b.bottom; };
   function draw(t, v, rects, cam) {
     const { cv, g, e } = t; let sx = 0, sy = 0, sw = v.width, sh = v.height;
@@ -56,7 +55,7 @@ export function createLayerPreview(app) {
     for (const t of tiles.values()) if (inView(t)) draw(t, v, rects, cam);
   }
   const loop = () => { clearInterval(timer); timer = el.hidden || st.collapsed ? 0 : setInterval(refresh, 1000 / FPS); };
-  function apply() { el.hidden = !st.open; list.hidden = st.collapsed; el.querySelector('[data-c]').textContent = st.collapsed ? '▸' : '▾'; place(); force = true; loop(); if (!el.hidden) refresh(); save(); }
+  function apply() { el.hidden = !st.open; list.hidden = st.collapsed; el.querySelector('[data-c]').setAttribute('aria-expanded', String(!st.collapsed)); place(); force = true; loop(); if (!el.hidden) refresh(); save(); }
   document.addEventListener('visibilitychange', () => { force = true; });
   // solo: hide the others, restore them afterwards
   let was = {};
