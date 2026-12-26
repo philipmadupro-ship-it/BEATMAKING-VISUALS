@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>U2C Cut</title>
+<meta name="description" content="Drop a beat and footage, get videos cut on the beat. Templates, captions and a Premiere-style timeline.">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="src/cut/cut.css">
+
+<header class="appbar">
+  <a class="home" href="index.html" title="Back to U2C Studio">U2C <b>Cut</b></a>
+  <input id="title" aria-label="Sequence name" spellcheck="false">
+  <span class="status" id="status" role="status">Loading…</span>
+  <span class="spacer"></span>
+  <label class="btn" for="pick">Import</label><input type="file" id="pick" multiple hidden accept="video/*,image/*,audio/*,.mov,.mkv,.m4a,.wav,.mp3,.flac">
+  <button class="btn" id="undo" title="Undo (Ctrl/Cmd+Z)">Undo</button>
+  <button class="btn" id="redo" title="Redo (Shift+Ctrl/Cmd+Z)">Redo</button>
+  <button class="btn" id="newSeq" title="Clear the timeline and the project bin">New</button>
+  <button class="btn primary" id="export">Export</button>
+</header>
+
+<main class="work" id="work">
+  <section class="panel" id="left" aria-label="Project">
+    <div class="tabs" data-group="left"><button data-tab="project" aria-selected="true">Project</button><button data-tab="templates" aria-selected="false">Templates</button></div>
+    <div class="pane" data-pane="project">
+      <div class="beatcard" id="beatcard"></div>
+      <div class="bin" id="bin"></div>
+    </div>
+    <div class="pane" data-pane="templates" hidden>
+      <div class="row"><button class="btn small" id="shuffle" title="Same template, different moments">Shuffle</button><button class="btn small" id="exportAll">Export several…</button></div>
+      <div class="tpls" id="tpls"></div>
+    </div>
+  </section>
+  <div class="split v" data-split="left"></div>
+
+  <section class="panel" id="monitor" aria-label="Program monitor">
+    <div class="tabs"><span class="ptitle">Program</span></div>
+    <div class="stage" id="stage"><div class="frame" id="frame"><canvas id="view" aria-label="Video preview. Drag footage or text to move it, scroll to zoom."></canvas><div class="safe" id="safe" hidden></div></div></div>
+    <div class="transport">
+      <span class="tc blue" id="tc">00:00:00</span>
+      <span class="spacer"></span>
+      <button class="ib" id="toStart" title="Go to start (Home)">⏮</button>
+      <button class="ib" id="back" title="One frame back (←)">◂</button>
+      <button class="ib play" id="play" title="Play / pause (Space)">▶</button>
+      <button class="ib" id="fwd" title="One frame forward (→)">▸</button>
+      <button class="ib" id="toEnd" title="Go to end (End)">⏭</button>
+      <span class="spacer"></span>
+      <button class="btn small" id="safeBtn" aria-pressed="false">Safe zones</button>
+      <span class="tc" id="dur">00:00:00</span>
+    </div>
+  </section>
+  <div class="split v" data-split="right"></div>
+
+  <section class="panel" id="right" aria-label="Properties">
+    <div class="tabs" data-group="right"><button data-tab="props" aria-selected="true">Properties</button><button data-tab="captions" aria-selected="false">Captions</button></div>
+    <div class="pane" data-pane="props" id="props"></div>
+    <div class="pane" data-pane="captions" id="captions" hidden></div>
+  </section>
+
+  <div class="split h" data-split="bottom"></div>
+  <section class="panel" id="timeline" aria-label="Timeline">
+    <div class="tl-head">
+      <span class="tc blue big" id="tlTc">00:00:00</span><span class="bars" id="tlBars">1.1</span>
+      <button class="btn small" id="snapBtn" aria-pressed="true" title="Snap (S)">Snap</button>
+      <select id="snapStep" aria-label="Snap step"><option value="4">Bar</option><option value="1" selected>Beat</option><option value="0.5">1/2 beat</option><option value="0.25">1/4 beat</option></select>
+      <button class="btn small" id="splitBtn" title="Split at the playhead (Ctrl/Cmd+K)">Split</button>
+      <button class="btn small" id="delBtn" title="Delete (Del). Shift+Del closes the gap">Delete</button>
+      <span class="spacer"></span>
+      <label class="zoom">Zoom <input type="range" id="zoom" min="6" max="160" value="28"></label>
+      <button class="btn small" id="fitBtn" title="Fit (\)">Fit</button>
+    </div>
+    <div class="tl-main">
+      <div class="tools" role="toolbar" aria-label="Tools">
+        <button data-tool="v" aria-pressed="true" title="Selection (V)">V</button>
+        <button data-tool="c" aria-pressed="false" title="Razor (C)">C</button>
+        <button data-tool="y" aria-pressed="false" title="Slip: drag to change which part of the footage plays (Y)">Y</button>
+        <button data-tool="h" aria-pressed="false" title="Hand (H)">H</button>
+      </div>
+      <div class="tl-labels" id="tlLabels"></div>
+      <div class="tl-scroll" id="tlScroll"><div class="tl-inner" id="tlInner"><canvas class="ruler" id="ruler" height="34"></canvas><div id="lanes"></div><div class="playhead" id="playhead"></div></div></div>
+      <canvas class="meter" id="meter" width="28" height="200" aria-label="Audio level"></canvas>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg"></dialog>
+<div class="dropzone" id="dropzone" hidden><div><b>Drop to import</b><span>Footage and photos go to the project. A song becomes the beat.</span></div></div>
+<script type="module" src="src/cut/app.js"></script>
