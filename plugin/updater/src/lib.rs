@@ -174,11 +174,13 @@ pub fn install_webapp(cache: &Path, version: &str, zip: &[u8]) -> Result<(String
     let dir = cache.join(version);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::rename(&tmp, &dir).map_err(|e| e.to_string())?;
+    let previous = std::fs::read_to_string(cache.join("current")).unwrap_or_default();
     std::fs::write(cache.join("current.tmp"), version).and_then(|_| std::fs::rename(cache.join("current.tmp"), cache.join("current"))).map_err(|e| e.to_string())?;
     // Keep this one and the previous; older folders go.
     if let Ok(rd) = std::fs::read_dir(cache) {
         let mut old: Vec<_> = rd.flatten().filter(|e| e.path().is_dir() && e.file_name() != version).collect();
-        old.sort_by_key(|e| std::cmp::Reverse(e.metadata().and_then(|m| m.modified()).ok()));
+        // The one `current` named comes first: folder times can tie when installs land in the same clock tick.
+        old.sort_by_key(|e| std::cmp::Reverse((e.file_name() == previous.trim(), e.metadata().and_then(|m| m.modified()).ok())));
         for e in old.into_iter().skip(1) {
             let _ = std::fs::remove_dir_all(e.path());
         }
