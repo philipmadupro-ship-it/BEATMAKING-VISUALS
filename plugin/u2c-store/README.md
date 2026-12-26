@@ -32,7 +32,7 @@ in the FL project or a preset. Signing in again from another computer makes a
 second token; each shows in the store under Settings → Access tokens.
 
 ## From a terminal
-`cargo build --release` gives `target/release/u2c-store`, which does the same
+`cargo build --release -p u2c-store` (in `plugin/`) gives `target/release/u2c-store`, which does the same
 calls (useful to test without FL Studio):
 
 ```

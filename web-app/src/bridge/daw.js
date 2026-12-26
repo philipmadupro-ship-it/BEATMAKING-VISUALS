@@ -7,6 +7,9 @@
 // text {t:"sends", list:[{id, name, rms, peak, bands[8], kick, snare, hat, pos (host sample or null), beats, rx}]}: the connected U2C Send plugins (one per DAW track),
 // republished ~30 per second, stale ones dropped after 1.5 s; each is assigned a visual target in the panel (off / pulses / shake / glow);
 // text {t:"midi", on, ch, note, vel (0..1), pos (ring index, like hits), host (host sample position or null), beats}: note on / off from the plugin's MIDI input;
+// store (only for the page the plugin serves): client {t:"store_hello" | "store_connect" | "store_cancel" | "store_open" | "store_signout"},
+// {t:"store_file_begin", name} + binary chunks + {t:"store_file_end", title, bpm, key, scale, replace}, {t:"store_send_video", name, track, aspect, length};
+// text {t:"store", state:"out"|"code"|"in", code, url, name, msg, error, pct, tracks, track} whenever it changes. The sign-in itself never reaches the page;
 // client {t:"cap", on, fps, w} -> binary "JPG0"+jpeg frames of the DAW window; client {t:"save_begin", name} + binary chunks + {t:"save_end"}.
 // Clock: while the host PLAYS, the app follows the host PPQ, interpolated every animation frame from the last transport message.
 // While it is STOPPED the app runs its own clock (intro, sphere pick, scrub: exactly as in the web app).
@@ -19,6 +22,11 @@ import { ref as REF, refUpdate, importReferences, initReferences, addShow, remov
 import { live as liveState, addHit, addMidi, releaseNotes, updateSends, SEND_TARGETS } from '../v8/livefx.js';
 const LIVE_BARS = 4;
 const OCT6 = Array.from({ length: 61 }, (_, i) => 1000 * 2 ** ((i - 34) / 6));
+const CHUNK = 1 << 20;
+// how long each recording is (the plugin only lists names): the store asks for it
+const lengths = () => { try { return JSON.parse(localStorage.getItem('u2c.daw.lengths') || '{}') || {}; } catch (_) { return {}; } };
+const lengthOf = (name) => lengths()[name] || 0;
+const keepLength = (name, s) => { try { const all = Object.entries({ ...lengths(), [name]: Math.round(s * 10) / 10 }).slice(-30); localStorage.setItem('u2c.daw.lengths', JSON.stringify(Object.fromEntries(all))); } catch (_) {} };
 const tagOf = (buf) => String.fromCharCode(...new Uint8Array(buf, 0, 4));
 
 export async function initDaw(app) {
@@ -159,7 +167,7 @@ export async function initDaw(app) {
     busy = true; try { const o = ui.layerVals(); A().setProp('video.on', true); A().setProp('video.opacity', o.op); A().setProp('video.blend', o.bl); A().setProp('video.target', o.tg); } catch (_) {} finally { busy = false; } }); }
   function connect() {
     ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { st.connected = true; retry = 0; ui.update(st); send({ t: 'recordings' }); if (!st.layerAsked) { st.layerAsked = true; let seen = false; try { seen = localStorage.getItem('u2c.daw.layer') === '1'; localStorage.setItem('u2c.daw.layer', '1'); } catch (_) {} const plug = !!document.querySelector('meta[name=u2c-daw-ws]');
+    ws.onopen = () => { st.connected = true; retry = 0; ui.update(st); send({ t: 'recordings' }); send({ t: 'store_hello' }); if (!st.layerAsked) { st.layerAsked = true; let seen = false; try { seen = localStorage.getItem('u2c.daw.layer') === '1'; localStorage.setItem('u2c.daw.layer', '1'); } catch (_) {} const plug = !!document.querySelector('meta[name=u2c-daw-ws]');
       if (!seen) { let stable = 0; const iv = setInterval(() => { if (st.cap) clearInterval(iv); else if (trk() && app.cues && st.host && (!st.host.bpm || Math.abs(trk().bpm - st.host.bpm) < 0.05) && ++stable >= 5) { clearInterval(iv); if (plug) { if (!st.carded) applyPlan({ presentation: 'reader', camera: false, follow: true, start: 'none' }); } else { try { setCap(true); ui.setLayerShown(true); } catch (_) {} } } else if (!trk() || !st.host) stable = 0; }, 400); } } if (st.cap) send({ t: 'cap', on: true, ...capParams() }); send({ t: 'windows' }); try { const w = +localStorage.getItem('u2c.daw.win'); if (w) send({ t: 'pick_window', id: w }); } catch (_) {} };
     ws.onclose = () => { st.connected = false; ui.update(st); release(); setTimeout(connect, Math.min(5000, 500 * ++retry)); };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };
@@ -173,7 +181,8 @@ export async function initDaw(app) {
         else if (m.t === 'windows') ui.setWindows(m.list || []);
         else if (m.t === 'cap_status') { st.capMsg = m.msg; if (m.msg !== 'ok') ui.msg('DAW image: ' + m.msg.replace(/^(permission|error): /, '')); }
         else if (m.t === 'saved') { if (saveDone) saveDone(m.path); }
-        else if (m.t === 'recordings') ui.setRecs(m.list || []); }
+        else if (m.t === 'recordings') ui.setRecs(m.list || []);
+        else if (m.t === 'store') ui.setStore(m); }
       else if (e.data.byteLength > 4) { const tg = tagOf(e.data); if (tg === 'JPG0') capFrame(e.data); else if (tg === 'PCM0') onPcm(e.data); }
     };
   }
@@ -249,17 +258,18 @@ export async function initDaw(app) {
     };
     const stream = new MediaStream([...off.stream.getVideoTracks(), ...dest.stream.getAudioTracks()]), mime = pickMime();
     const mr = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: spec.mbps * 1e6, audioBitsPerSecond: 256e3 } : { videoBitsPerSecond: spec.mbps * 1e6 }), chunks = [];
+    let t0 = performance.now();
     mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     mr.onstop = async () => {
-      document.body.classList.remove('u2c-clean'); ac.close(); off.stop(); const fin = st.rec ? st.rec.fps : 0; st.rec = null; ui.update(st);
+      document.body.classList.remove('u2c-clean'); ac.close(); off.stop(); const fin = st.rec ? st.rec.fps : 0, secs = (performance.now() - t0) / 1000; st.rec = null; ui.update(st);
       const type = mr.mimeType || 'video/webm', blob = new Blob(chunks, { type }), ext = /mp4/.test(type) ? 'mp4' : 'webm', name = `u2c-daw-${spec.W}x${spec.H}-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`;
       if (ws && ws.readyState === 1) {   // the plugin writes the file (a webview cannot download): ~/Movies/U2C Studio
         send({ t: 'save_begin', name }); const CH = 1 << 20; for (let i = 0; i < blob.size; i += CH) ws.send(await blob.slice(i, i + CH).arrayBuffer());
         const p = await new Promise((res) => { saveDone = res; send({ t: 'save_end' }); setTimeout(() => res(null), 15000); }); saveDone = null;
-        if (p) { ui.msg(`Saved ${spec.W}x${spec.H} ${fin ? fin.toFixed(0) + ' fps ' : ''}${p}`); ui.setRecs(st.recs || [], name); return; } }
+        if (p) { keepLength(name, secs); ui.msg(`Saved ${spec.W}x${spec.H} ${fin ? fin.toFixed(0) + ' fps ' : ''}${p}`); ui.setRecs(st.recs || [], name); return; } }
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); ui.msg('Saved ' + name);
     };
-    document.body.classList.add('u2c-clean'); st.rec = { mr, onPcm: onPcm2, spec, fps: 0 }; mr.start(1000); ui.update(st); ui.msg(`Recording ${spec.W}x${spec.H} at ${spec.fps} fps with the master audio. Press play in the DAW.`);
+    document.body.classList.add('u2c-clean'); st.rec = { mr, onPcm: onPcm2, spec, fps: 0 }; mr.start(1000); t0 = performance.now(); ui.update(st); ui.msg(`Recording ${spec.W}x${spec.H} at ${spec.fps} fps with the master audio. Press play in the DAW.`);
   }
   const stopRecord = () => { if (st.rec && st.rec.mr.state !== 'inactive') st.rec.mr.stop(); };
 
@@ -291,6 +301,25 @@ export async function initDaw(app) {
   { let sv = null; try { sv = JSON.parse(localStorage.getItem('u2c.live.setup') || 'null'); } catch (_) {} st.reader = !!sv && sv.presentation === 'reader'; }
   { let seen = true; try { seen = localStorage.getItem('u2c.live.setup') != null; } catch (_) {} if (!seen && document.querySelector('meta[name=u2c-daw-ws]')) setTimeout(() => ui.onLiveSetup(), 600); }
   ui.onNudge = (d) => { st.lat += d; ui.setLat(st.lat); };
+  // ---- Store: the plugin signs in and uploads; the page only hands it the file. Nothing is sent without a press.
+  ui.onStore = (t) => send({ t });
+  ui.onStoreSend = async (file, info) => {
+    if (st.rec) { ui.storeNote('Stop the recording first.'); return; }
+    const sock = ws; if (!sock || sock.readyState !== 1) { ui.storeNote('The plugin is not connected.'); return; }
+    ui.storeReading(true);
+    try {
+      send({ t: 'store_file_begin', name: file.name });
+      for (let i = 0; i < file.size; i += CHUNK) {
+        const b = await file.slice(i, i + CHUNK).arrayBuffer();
+        while (sock.readyState === 1 && sock.bufferedAmount > 8 * CHUNK) await new Promise((r) => setTimeout(r, 20));
+        if (sock.readyState !== 1) throw new Error('the connection to the plugin was lost');
+        sock.send(b);
+      }
+      const k = /^([A-G][#b]?) (maj|min)$/.exec(info.key || '');
+      send({ t: 'store_file_end', title: info.title, bpm: st.host && st.host.bpm ? Math.round(st.host.bpm * 1000) / 1000 : null, key: k ? k[1] : null, scale: k ? (k[2] === 'maj' ? 'major' : 'minor') : null, replace: info.replace || null });
+    } catch (e) { ui.storeNote('Could not send the file: ' + (e && e.message || e)); } finally { ui.storeReading(false); }
+  };
+  ui.onStoreVideo = (name, track) => { const wh = /(\d+)x(\d+)/.exec(name); send({ t: 'store_send_video', name, track, aspect: wh && +wh[1] > +wh[2] ? '16:9' : '9:16', length: lengthOf(name) }); };
   ui.onReveal = (name) => send({ t: 'reveal', name });
   ui.onRq = (q, f) => { st.rq = q; st.rfps = f; };
   ui.onBrowser = () => { send({ t: 'open_browser' }); ui.msg('Opened U2C Studio in your browser.'); };
@@ -329,6 +358,17 @@ function mountUi(st) {
       <div data-rs></div><div data-rd class="hint"></div><p class="hint">Drop a finished song here to make your own reference.</p></div>
     <div class="g"><h4>Recording</h4>${row('Size', '<select class="inp" data-rq aria-label="Recording size"><option value="1080p">1080p</option><option value="4k">4K</option></select><select class="inp" data-rfp aria-label="Frame rate"><option value="30">30 fps</option><option value="60">60 fps</option></select>')}
       <div data-recs></div></div>
+    <div class="g" data-store hidden><h4>Store</h4>
+      <div data-so-out><p class="hint">Send a finished beat to your store as a draft, straight from here.</p><button class="btn" data-sgo>Connect the store</button></div>
+      <div data-so-code hidden><p class="hint">Check that your browser shows this code, then approve it.</p><output class="dw-code" data-scode aria-label="Sign-in code"></output><div class="dw-a"><button class="btn" data-sopen>Open the browser</button><button class="btn" data-scancel>Cancel</button></div></div>
+      <div data-so-in hidden>
+        ${row('<span data-sname></span>', '<button class="btn small" data-sout>Sign out</button>')}
+        ${row('Beat file', '<label class="btn small" data-spick><span data-sfile>Choose a file</span><input type="file" data-sf accept=".wav,.mp3,.flac,.aif,.aiff,.m4a,.ogg,audio/*" class="sr-only" aria-label="Beat file"></label>')}
+        ${row('Title', '<input class="inp" data-stitle maxlength="120" aria-label="Title in the store">')}
+        ${row('Send as', '<select class="inp" data-sas aria-label="Send as"><option value="">New beat (draft)</option></select>')}
+        <div class="dw-a"><button class="btn" data-ssend disabled>Send to the store</button><button class="btn" data-slib hidden>Open in the store</button></div>
+        <progress data-spct max="100" value="0" aria-label="Upload" hidden></progress></div>
+      <p class="hint" data-smsg role="status"></p></div>
     <div class="dw-a"><button class="btn small" data-pv title="Play the current setup, intro included, without the DAW (click or Esc to stop)">Preview</button><button class="btn small" data-lp title="Each layer on its own">Layers</button><button class="btn small" data-lc title="Presentation, motion and start">Live setup</button></div>`;
   // docked as its own tab in the right column: it never covers the picture, and H folds the whole column away
   const pane = document.getElementById('pane-daw'), tab = document.getElementById('tab-daw');
@@ -336,7 +376,9 @@ function mountUi(st) {
   const q = (s) => el.querySelector(s);
   const put = (n, t) => { if (n._t !== t) { n._t = t; n.textContent = t; } };   // DOM text only when the value changed
   const every = (ms) => { let last = 0; return () => { const n = performance.now(); if (n - last < ms) return false; last = n; return true; }; }, tFl = every(100), tRef = every(150), tSend = every(150);
+  const so = { m: { state: 'out' }, file: null, reading: false };
   const ui = {
+    onStore() {}, onStoreSend() {}, onStoreVideo() {},
     onProp() {}, onKey() {}, active() { return false; }, onLayerPreview() {}, onPreview() {}, onLiveSetup() {}, onNudge() {}, onReveal() {}, onRq() {}, onSend() {}, onRefFile() {}, onRefAdd() {}, onRefRemove() {}, onRefColor() {}, onRecord() {}, onFollow() {}, onLive() {}, onCap() {}, onLayer() {}, onWindows() {}, onPickWindow() {}, onLat() {}, onBrowser() {},
     update(s) { const h = s.host, ts = h && h.ts ? h.ts.join('/') : '4/4', bar = h ? Math.floor(h.beats / 4) + 1 : 0, lp = h && h.loop ? ` loop ${(h.loop[0] / 4 + 1).toFixed(0)}-${(h.loop[1] / 4 + 1).toFixed(0)}` : '';
       put(q('[data-mode]'), s.live ? 'Live' : s.connected ? 'Connected' : 'Offline'); el.classList.toggle('live', !!s.live);
@@ -361,8 +403,20 @@ function mountUi(st) {
     setFollow(v) { q('[data-f]').checked = !!v; },
     setLat(v) { q('[data-t]').value = v; },
     setLayerShown(on) { q('[data-c]').checked = !!on; },
-    setRecs(list, fresh) { st.recs = list; const e = (x) => String(x).replace(/[<>&"]/g, '');
-      q('[data-recs]').innerHTML = list.length ? list.slice(0, 10).map((r) => `<span class="dw-rec" data-rec="${e(r.name)}">${e(r.name.replace(/^u2c-daw-/, ''))} <button class="btn small" data-show>Show in Finder</button></span>`).join(' ') : ''; },
+    storeNote(t, error = true) { const n = q('[data-smsg]'); put(n, t); n.classList.toggle('err', !!error); },
+    storeReading(on) { so.reading = on; if (on) ui.storeNote('Reading the file', false); ui.paintStore(); },
+    paintStore() { const m = so.m; q('[data-so-out]').hidden = m.state !== 'out'; q('[data-so-code]').hidden = m.state !== 'code'; q('[data-so-in]').hidden = m.state !== 'in';
+      const busy = so.reading || m.pct != null; q('[data-ssend]').disabled = busy || !so.file; q('[data-spct]').hidden = m.pct == null; q('[data-spct]').value = m.pct || 0; q('[data-slib]').hidden = !(m.track && m.url); },
+    setStore(m) { q('[data-store]').hidden = false;   // an older plugin never answers, so it never shows a dead button
+      const was = so.m; so.m = m; put(q('[data-scode]'), m.code || ''); put(q('[data-sname]'), m.name || 'Connected'); ui.storeNote(m.msg || '', m.error);
+      const sel = q('[data-sas]'), keep = sel.value, list = [...(m.track ? [m.track] : []), ...(m.tracks || []).filter((t) => !m.track || t.id !== m.track.id)], sig = JSON.stringify(list);
+      if (sel._sig !== sig) { sel._sig = sig; sel.replaceChildren(new Option('New beat (draft)', ''), ...list.map((t) => new Option('New version of ' + (t.title || 'Untitled'), t.id))); sel.value = list.some((t) => t.id === keep) ? keep : ''; }
+      if (m.track && (!was.track || was.track.id !== m.track.id)) { so.file = null; put(q('[data-sfile]'), 'Choose a file'); }
+      ui.paintStore(); ui.setRecs(st.recs); },
+    // the beat a recording goes to: the one picked in "Send as", else the one just sent
+    storeTarget() { if (so.m.state !== 'in') return null; const sel = q('[data-sas]'); const t = [so.m.track, ...(so.m.tracks || [])].filter(Boolean).find((x) => x.id === sel.value); return t || so.m.track || null; },
+    setRecs(list, fresh) { st.recs = list; const to = ui.storeTarget(); const e = (x) => String(x).replace(/[<>&"]/g, '');
+      q('[data-recs]').innerHTML = list.length ? list.slice(0, 10).map((r) => `<span class="dw-rec" data-rec="${e(r.name)}">${e(r.name.replace(/^u2c-daw-/, ''))} <button class="btn small" data-show>Show in Finder</button>${to && /\.mp4$/i.test(r.name) && lengthOf(r.name) ? `<button class="btn small" data-svid title="Send this video to ${e(to.title || 'the beat')}. It stays private until you switch it on in the store.">Send to ${e(to.title || 'the beat').slice(0, 24)}</button>` : ''}</span>`).join(' ') : ''; },
     setLayer(op, bl) { q('[data-o]').value = Math.round(op * 100); q('[data-b]').value = bl; q('[data-c]').checked = true; },
   };
   q('[data-w]').addEventListener('change', (e) => ui.onPickWindow(e.target.value));
@@ -380,6 +434,13 @@ function mountUi(st) {
   q('[data-rs]').addEventListener('input', (e) => { const r = e.target.closest('[data-rn]'); if (r && e.target.matches('[data-rc]')) ui.onRefColor(r.dataset.rn, e.target.value); });
   q('[data-rs]').addEventListener('click', (e) => { const r = e.target.closest('[data-rn]'); if (r && e.target.matches('[data-rx]')) ui.onRefRemove(r.dataset.rn); });
   q('[data-recs]').addEventListener('click', (e) => { const r = e.target.closest('[data-rec]'); if (r && e.target.matches('[data-show]')) ui.onReveal(r.dataset.rec); });
+  for (const [a, t] of [['sgo', 'store_connect'], ['scancel', 'store_cancel'], ['sopen', 'store_open'], ['slib', 'store_open'], ['sout', 'store_signout']]) q(`[data-${a}]`).onclick = () => ui.onStore(t);
+  q('[data-sf]').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; so.file = f; put(q('[data-sfile]'), f.name); q('[data-stitle]').value = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim().slice(0, 120); q('[data-sas]').value = ''; ui.storeNote('', false); ui.paintStore(); ui.setRecs(st.recs); };
+  q('[data-sas]').onchange = () => ui.setRecs(st.recs);
+  q('[data-ssend]').onclick = () => { if (so.file) ui.onStoreSend(so.file, { title: q('[data-stitle]').value.trim(), replace: q('[data-sas]').value, key: storeKey() }); };
+  // only a key the producer picked goes along; a detected one is left to the store's own analysis
+  const storeKey = () => q('[data-key]').value;
+  q('[data-recs]').addEventListener('click', (e) => { const r = e.target.closest('[data-rec]'), to = ui.storeTarget(); if (r && to && e.target.matches('[data-svid]')) ui.onStoreVideo(r.dataset.rec, to.id); });
   q('[data-rq]').onchange = q('[data-rfp]').onchange = () => ui.onRq(q('[data-rq]').value, +q('[data-rfp]').value);
   q('[data-vt]').onchange = (e) => ui.onProp('video.target', e.target.value);
   q('[data-key]').onchange = (e) => { ui.onKey(e.target.value); if (!e.target.value) put(q('[data-kc]'), 'detecting'); else ui.setKey({ key: e.target.value, conf: 1, locked: true }); };

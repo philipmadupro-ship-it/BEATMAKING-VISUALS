@@ -50,6 +50,9 @@ Install on the Master in FL Studio (macOS: use the VST3; the AU does not load in
 ## Store connection
 Crate: `plugin/u2c-store/` (Rust, blocking `ureq`, no async runtime, `README.md`). HTTP contract: beatstore `docs/plugin-api.md` (store migrations 206, 207, 210 must be applied there).
 
+### In the plugin
+`plugin/src/store.rs` owns the connection (one worker job at a time, state pushed over the WebSocket as `{t:"store"}`); the panel is the **Store** group in `web-app/src/bridge/daw.js`. The store is `https://u2cstore.vercel.app` (`U2C_STORE_URL` overrides it for tests). Only the page the plugin serves itself may use these messages, the token never reaches that page, and nothing is sent or resumed without a press. The panel stays hidden with a plugin too old to answer `store_hello`. A bounce goes page -> plugin in 1 MB chunks into a temporary folder that is removed after the upload.
+
 ### Threading (non-negotiable)
 - Every store call runs on a **worker thread**: never the audio thread (it must never block or allocate) and never the GUI thread.
 - Progress is a callback `(done, total)`; cancel through the shared flag passed to `wait_for_link`.
@@ -66,7 +69,7 @@ A live recording is a different product from a rendered preview: it captures wha
 
 ### Terminal (test without FL)
 ```
-cd plugin/u2c-store && cargo build --release
+cd plugin && cargo build --release -p u2c-store
 target/release/u2c-store --store https://<store> login
 target/release/u2c-store send-beat "Night Shift 140 Fm.wav" --bpm 140 --key F --scale minor --video ns.mp4 --aspect 9:16 --length 30 --look player --stage rubedo
 target/release/u2c-store tracks night

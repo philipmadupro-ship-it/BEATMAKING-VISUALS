@@ -968,7 +968,10 @@ body.simple .cuebar{min-height:40px}
 .dw-r{display:grid;grid-template-columns:112px minmax(0,1fr);gap:8px;align-items:center;min-height:32px}.dw-r>span:first-child{color:var(--muted);font-size:12.5px}.dw-r>div{display:flex;gap:6px;align-items:center;min-width:0}.dw-r>div>select,.dw-r>div>input{flex:1;min-width:0}
 label.dw-r{grid-template-columns:minmax(0,1fr) auto;cursor:pointer}.dw-r em{font:400 11.5px var(--mono);color:var(--faint)}
 .dw-s{display:flex;gap:6px;align-items:center;margin-bottom:4px}.dw-s .inp{min-width:0;flex:1}.dw-s [data-sl]{width:28px;height:3px;background:var(--line-2);flex:none}.dw-s [data-sl] b{display:block;height:3px;width:0;background:var(--accent)}
-.dw-rec{display:flex;justify-content:space-between;align-items:center;gap:8px;font:400 12px var(--mono);min-height:34px;overflow:hidden}
+.dw-rec{display:flex;justify-content:space-between;align-items:center;gap:8px;font:400 12px var(--mono);min-height:34px;overflow:hidden;flex-wrap:wrap}
+#u2cDaw [data-store][hidden],#u2cDaw [data-store] [hidden]{display:none}#u2cDaw [data-store]>div{display:grid;gap:8px}#u2cDaw [data-store] .hint{margin:0}#u2cDaw [data-smsg]:empty{display:none}#u2cDaw [data-smsg].err{color:var(--danger)}
+#u2cDaw [data-store]>div[hidden]{display:none}#u2cDaw [data-spick]{flex:1;min-width:0;position:relative}#u2cDaw [data-spick]:focus-within{outline:2px solid var(--accent);outline-offset:2px}#u2cDaw [data-sfile]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dw-code{font:600 26px/1.2 var(--mono);letter-spacing:.08em;user-select:all}#u2cDaw progress{width:100%;height:4px;appearance:none;border:0;background:var(--line-2)}#u2cDaw progress::-webkit-progress-bar{background:var(--line-2)}#u2cDaw progress::-webkit-progress-value{background:var(--accent)}
 #u2cDaw.pill>:not(.top){display:none}
 .u2c-clean #u2cMpc,.u2c-clean #u2cLayerPreview{display:none!important}
 #u2cLayerPreview:not([hidden]){position:fixed;z-index:60;width:200px;max-height:70vh;display:flex;flex-direction:column;border:1px solid var(--line-2);border-radius:var(--r-pop);background:var(--panel);box-shadow:0 16px 40px rgba(0,0,0,.45);font:400 12px var(--sans)}
