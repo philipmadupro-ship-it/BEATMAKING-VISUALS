@@ -1060,3 +1060,10 @@ input[type=checkbox],input[type=radio]{accent-color:var(--fg)}
 @media (min-width:901px){body:not(.simple) #studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]){grid-template-rows:minmax(0,1fr) clamp(270px,31.5vh,390px)}}
 @media (max-width:1180px){.transport .songbar{display:none}}
 body.simple .transport .songbar{display:none}
+
+/* the orbit intro on the timeline, and a taller dock to hold it */
+.ps-row.intro{background:var(--bg)}
+.ps-ic-clip{position:absolute;top:3px;bottom:3px;box-sizing:border-box;border-radius:3px;padding:0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:500 10.5px/22px var(--sans);color:var(--fg);background:color-mix(in srgb,var(--fg) 16%,var(--panel));cursor:pointer}
+.ps-ic-clip:hover{background:color-mix(in srgb,var(--fg) 24%,var(--panel))}
+.ps-row[data-intro="voice"] .ps-ic-clip{background:color-mix(in srgb,var(--accent) 30%,var(--panel))}
+@media (min-width:901px){#studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]),body.simple #studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]),body:not(.simple) #studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]){grid-template-rows:minmax(0,1fr) clamp(340px,43vh,500px)}}

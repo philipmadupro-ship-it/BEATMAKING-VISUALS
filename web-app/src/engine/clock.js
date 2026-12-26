@@ -20,7 +20,7 @@ export function createClock() {
       startCtx = ac.currentTime + .03; startPos = offset; src.start(startCtx, offset % buf.duration); mode = { kind, map, loop, dur: buf.duration }; playing = true; emit(); },
     pause() { if (playing) pos = api.time(); api._kill(); playing = false; mode = null; emit(); },
     stop() { api._kill(); playing = false; mode = null; emit(); },
-    seek(t) { pos = Math.max(0, t); if (playing) api.play(pos); },
+    seek(t) { pos = t; if (playing) api.play(pos); },   // t < 0 is inside the orbit intro of a clip that starts at 0
     time() {
       if (manual != null) return manual; if (!playing) return pos;
       let x = startPos + Math.max(0, ac.currentTime - startCtx - latency());

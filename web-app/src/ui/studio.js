@@ -150,7 +150,7 @@ export function createStudio(app) {
   const setPlayIcon = () => { const pl = app.clock.playing; $('#playIco').innerHTML = pl ? '<path d="M3 2h4v12H3zM9 2h4v12H9z" fill="currentColor"/>' : '<path d="M4 2l10 6-10 6z" fill="currentColor"/>'; $('#playBtn').setAttribute('aria-label', pl ? 'Pause' : 'Play'); };
   app.clock.onChange(setPlayIcon);
   $('#playBtn').onclick = () => { shuttle = 0; app.actions.togglePlay(); };
-  $('#restartBtn').onclick = () => app.actions.seek(P().inT);
+  $('#restartBtn').onclick = () => app.actions.seek(app.actions.startT());
   $('#loopBtn').onclick = (e) => { app.store.set({ project: { loop: !P().loop } }); e.currentTarget.setAttribute('aria-pressed', P().loop); };
   $('#vol').oninput = (e) => app.clock.setVolume(+e.target.value);
   $$('#aspectSeg button').forEach((b) => (b.onclick = () => app.actions.setAspect(b.dataset.a)));
@@ -208,7 +208,7 @@ export function createStudio(app) {
         return; }
       if (k === 'Enter' || k === 'Escape') { e.preventDefault(); pick = null; selText = null; showPick(); layers.update(true); return; } }
     const T = tl(), grid = SNAPS[P().timeline.snap] || .25, tr = track();
-    const seekB = (b) => app.actions.seek(P().inT + Math.round(clamp(b, 0, (P().outT - P().inT) / tr.spb) * tr.spb * 30) / 30);
+    const seekB = (b) => app.actions.seek(P().inT + Math.round(clamp(b, -app.preS() / tr.spb, (P().outT - P().inT) / tr.spb) * tr.spb * 30) / 30);
     if (mod && k === 'c') { if (T.copy()) e.preventDefault(); return; }
     if (mod && (k === 'v' || k === 'V') && e.shiftKey) { if (T.pasteAttributes()) e.preventDefault(); return; }
     if (mod && k === 'v') { if (T.paste()) e.preventDefault(); return; }
@@ -228,7 +228,7 @@ export function createStudio(app) {
     else if (k === 'ArrowUp' || k === 'ArrowDown') { if (T.nudgeValue(k === 'ArrowUp' ? 1 : -1)) e.preventDefault(); }
     else if (k === '+' || k === '=') T.zoomBy(1.5);
     else if (k === '-' || k === '_') T.zoomBy(1 / 1.5);
-    else if (k === 'Home') seekB(0);
+    else if (k === 'Home') seekB(-1e9);
     else if (k === 'End') seekB(1e9);
     else if (k === '[' || k === ']' || k === '{' || k === '}') { e.preventDefault(); const d = k === ']' || k === '}' ? 1 : -1; if (e.shiftKey) T.navMarker(d); else T.navKey(d, null, e.altKey); }
     else if (k === 'm' || k === 'M') T.addMarker();
@@ -242,7 +242,7 @@ export function createStudio(app) {
     else if (k === 'r' || k === 'R') T.rippleBar(e.shiftKey ? -1 : 1);
     else if (k === 't' || k === 'T') { const r = T.rows()[T.state.focusRow]; if (r && !r.summary) T.setTarget(r.path, !(r.track && r.track.target)); }
     else if (k === ';') T.toggleKey();
-    else if (k === ',' || k === '.') { const f = (k === '.' ? 1 : -1) / 30; app.actions.seek(clamp(app.clock.time() + f, P().inT, P().outT - 1 / 30)); }
+    else if (k === ',' || k === '.') { const f = (k === '.' ? 1 : -1) / 30; app.actions.seek(clamp(app.clock.time() + f, app.actions.startT(), P().outT - 1 / 30)); }
   });
   // ---- loop
   let lastUI = 0, lastLayers = 0, lastTq = -1, blurOn = false; const blurF = createBlur(), post = [];   // post: v21 monitor overlays (A/B compare)
@@ -252,7 +252,7 @@ export function createStudio(app) {
   function frame(now) {
     requestAnimationFrame(frame); const tr = track(); if ($('#studio').hidden || !tr || app.store.session.exporting) return;
     const p = P(); let t = app.clock.time();
-    if (shuttle) { const dt = (now - (lastNow || now)) / 1000; lastNow = now; t = Math.max(p.inT, t + shuttle * dt); app.clock.seek(t); if (t <= p.inT) shuttle = 0; dirty = true; }
+    if (shuttle) { const dt = (now - (lastNow || now)) / 1000; lastNow = now; t = Math.max(app.actions.startT(), t + shuttle * dt); app.clock.seek(t); if (t <= app.actions.startT()) shuttle = 0; dirty = true; }
     const L = tl().state.loop;
     if (app.clock.playing) { if (L) { const a = p.inT + L.a * tr.spb, b = p.inT + L.b * tr.spb; if (t >= b) { app.clock.play(a); t = a; } }
       else if (app.clock.mode === 'track' && t >= p.outT) { if (p.loop) { app.actions.playLoop(p.inT); t = p.inT; } else { app.clock.pause(); app.clock.seek(p.outT - 1 / 30); } } }
@@ -265,7 +265,7 @@ export function createStudio(app) {
       app.timeline.setTime(t, !app.clock.playing); app.inspector.tick && app.inspector.tick(); }
     if (now - lastLayers > 250) { lastLayers = now; layers.update(); }
     tl().draw(); if (!app.clock.playing) app.inspector.tick && app.inspector.tick();
-    if (now - lastUI > 40 || !app.clock.playing) { lastUI = now; $('#tc').textContent = fmtTC(Math.max(0, t - p.inT)); $('#barPill').textContent = tl().bbt(Math.max(0, (t - p.inT) / tr.spb)); }
+    if (now - lastUI > 40 || !app.clock.playing) { lastUI = now; $('#tc').textContent = t < p.inT - 0.005 && app.preS() ? '−' + fmtTC(p.inT - t) : fmtTC(Math.max(0, t - p.inT)); $('#barPill').textContent = tl().bbt(Math.max(0, (t - p.inT) / tr.spb)); }
   }
   requestAnimationFrame(frame);
   app.store.subscribe((st, keys) => { markDirty(); if (keys.some((k) => /project\.(inT|outT)/.test(k))) readouts(); });

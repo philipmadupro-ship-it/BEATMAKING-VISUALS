@@ -319,7 +319,7 @@ if (!process.env.NOEXPORT) {
   ok('export (4 bars, offline encoder)', res.size > 10000, `${res.name} · ${res.info} · wall ${((Date.now() - t1) / 1000).toFixed(1)} s`);
   const b64 = await page.$eval('#results .res video', async (v) => { const b = await (await fetch(v.src)).blob(); return await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(b); }); });
   const mp4 = path.join(SHOTS, res.name); fs.writeFileSync(mp4, Buffer.from(b64, 'base64'));
-  try { const want = await ev(() => { const p = window.u2c.store.project; return p.outT - p.inT; });
+  try { const want = await ev(() => { const p = window.u2c.store.project; return p.outT - p.inT + window.u2c.preS(p); /* the video opens with the orbit intro */ });
     const pr = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_type,codec_name,width,height,nb_read_frames,r_frame_rate:format=duration,format_name', '-of', 'json', mp4]).toString());
     const v = pr.streams.find((s) => s.codec_type === 'video'), a = pr.streams.find((s) => s.codec_type === 'audio'), dur = +pr.format.duration;
     ok('ffprobe: valid MP4 of the 4-bar section', /mp4/.test(pr.format.format_name) && v && a && Math.abs(dur - want) < .1 && Math.abs(+v.nb_read_frames - Math.round(want * 30)) <= 1, `${pr.format.format_name} · ${v.codec_name} ${v.width}×${v.height} ${v.nb_read_frames} frames @ ${v.r_frame_rate} · ${a.codec_name} · ${dur.toFixed(3)} s (section ${want.toFixed(3)} s)`);

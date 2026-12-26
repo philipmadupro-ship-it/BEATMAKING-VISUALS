@@ -297,7 +297,7 @@ export function createIntro(L, A = {}) {
       c.fillStyle = 'rgba(255,255,255,0.92)'; rr(c, sx0, sy - 2.5 * v, Math.max(5 * v, (sx1 - sx0) * prog), 5 * v, 2.5 * v); c.fill();
       c.beginPath(); c.arc(sx0 + (sx1 - sx0) * prog, sy, 7 * v, 0, 7); c.fill();
       // right: elapsed time (real audio position), Akira
-      tx(c, mmss((song.startTime || 0) + t), px + pw - 40 * hz, cy, 26 * v, INTRO_DISPLAY, ink, 'right', 0, 1);
+      tx(c, mmss(Math.max(0, (song.startTime || 0) + t)), px + pw - 40 * hz, cy, 26 * v, INTRO_DISPLAY, ink, 'right', 0, 1);
       c.restore();
     }
     c.restore();

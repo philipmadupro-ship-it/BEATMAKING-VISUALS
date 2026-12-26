@@ -67,8 +67,8 @@ await page.waitForTimeout(500);
 await ev(() => window.u2c.actions.openStudio('player'));
 await page.waitForFunction(() => window.u2c.clip.current().ready, null, { timeout: 60000 });
 await ev(() => { window.u2c.actions.togglePlay(); }); await page.waitForTimeout(700);
-const own = await ev(() => ({ playing: window.u2c.clock.playing, nonnull: window.__manual.filter((x) => x != null).length, t: window.u2c.clock.time() }));
-ok('host stopped: no DAW clock override, own clock runs', own.nonnull === 0 && own.playing && own.t > 0.2, JSON.stringify(own));
+const own = await ev(() => ({ playing: window.u2c.clock.playing, nonnull: window.__manual.filter((x) => x != null).length, t: window.u2c.clock.time(), start: window.u2c.actions.startT() }));
+ok('host stopped: no DAW clock override, own clock runs from the orbit intro', own.nonnull === 0 && own.playing && own.start < 0 && own.t > own.start + 0.2, JSON.stringify(own));
 await ev(() => window.u2c.clock.pause());
 
 // ---- host playing: the app follows the interpolated PPQ every frame

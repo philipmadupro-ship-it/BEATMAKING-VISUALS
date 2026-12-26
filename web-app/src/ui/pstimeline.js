@@ -11,6 +11,8 @@
 // Everything is written to the cue sheet through app.cues (win.<id>.x / y / w / h ..., keys on the 960-tick grid), one undo step
 // each with a History name. Layer in / out = the layer's visible track (win.<id>.visible): intervals of "on". Split of a layer is a
 // cosmetic cut (meta.cuts), so no open / close animation fires at the cut.
+import { INTRO_S } from '../cues/generate.js';
+import { VOICE_ATS, VOICE_DURS } from '../v8/tags.js';
 import { SNAPS, snapBeat, newId, defaultEase, laneOf, PPQ } from '../cues/schema.js';
 import { makeSurface } from '../engine/render.js';
 import { ASPECTS } from '../v8/layout.js';
@@ -18,7 +20,7 @@ import { UFX_TYPES, isUfx } from '../v8/usereffects.js';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const tick = (b) => Math.round(b * PPQ) / PPQ;
-const FPS = 30, ROW = 26, SUBH = 24, MAINH = 50, AUDH = 34, RULER = 24, MIN_LEN = 1 / 16, SNAP_PX = 7;
+const FPS = 30, ROW = 26, SUBH = 24, MAINH = 62, AUDH = 46, INTROH = 28, RULER = 24, MIN_LEN = 1 / 16, SNAP_PX = 7;
 let HEAD = 184;   // width of the row headers; narrower on a phone (measure() keeps it in step with .ps-h)
 const ic = (p, s = 14) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const I = {
@@ -42,6 +44,8 @@ export function createPsTimeline(app) {
   const BEAT = () => (tr() ? tr().spb : 0.5);
   const total = () => { const t = tr(); return t ? Math.max(4, Math.round((P().outT - P().inT) / t.barDur) * 4) : 64; };
   const grid = () => SNAPS[TL().snap] ?? 1;
+  const intro = () => (tr() ? app.preS() / BEAT() : 0);   // beats of orbit intro before bar 1: the timeline starts there
+  const secB = (s) => (s - app.preS()) / BEAT();   // composition seconds (0 = frame 0) -> beat
   let pref = 'layers'; try { pref = localStorage.getItem('u2c.tlview') === 'tracks' ? 'tracks' : 'layers'; } catch (_) {}
   const st = { ppb: 24, scroll: 0, open: new Set(), sel: null, view: pref, center: true, focusRow: null, fitFor: 0 };
   let laneW = 600, drag = null, sig = '', dirty = true, rowsM = [], paintSig = '', thumbKey = '', thumbPending = '', thumbAt = 0, lastThumb = 0, thumbCost = 0, lastTc = '';
@@ -109,7 +113,15 @@ export function createPsTimeline(app) {
   /** The main track: the camera visits as clips. */
   function mainClips() { const t = cues.sheet.tracks.find((q) => q.path === 'camera.shot'), K = t ? t.keys : [], tot = total(); const out = [];
     K.forEach((k, i) => { const nx = K[i + 1], a = k.b, z = nx ? nx.b : tot; if (z - a > 1e-6) out.push({ a, z, kid: k.id, shot: k.v, label: k.v === 'wide' ? 'Wide' : String(k.v), trans: k.trans, cut: k.transition === 'cut' }); });
-    if (K.length && K[0].b > 1e-6) out.unshift({ a: 0, z: K[0].b, kid: null, label: 'Intro', fixed: true }); if (!K.length) out.push({ a: 0, z: tot, kid: null, label: 'Wide', fixed: true }); return out; }
+    if (K.length && K[0].b > 1e-6) out.unshift({ a: 0, z: K[0].b, kid: null, label: intro() ? 'Open' : 'Intro', fixed: true }); if (!K.length) out.push({ a: 0, z: tot, kid: null, label: 'Wide', fixed: true });
+    if (intro()) out.unshift({ a: -intro(), z: 0, kid: null, label: 'Orbit intro', fixed: true }); return out; }
+  /** The intro rows: what the orbit does, and when the voice speaks (composition seconds). */
+  function introRows() { if (!intro()) return [];
+    const at = (s) => secB(s), M = INTRO_S, orbit = [['Sphere turns', 0, M.press], ['Drag', M.press, M.release], ['Pick', M.pick, M.land], ['Title', M.land, M.typeEnd], ['Play', M.select, app.preS()]];
+    const tags = app.cues.tags(''), V = tags.voice || {}, A = String(V.ats || VOICE_ATS).split(',').map(Number), D = String(V.durs || VOICE_DURS).split(',').map(Number);
+    const say = (s) => String(s).replace(/\{n\}/g, V.number || '01').replace(/\{title\}/g, tags.title || '');
+    return [{ id: 'orbit', label: 'Orbit', clips: orbit.map(([l, a, z]) => ({ a: at(a), z: at(z), label: l })) },
+      { id: 'voice', label: app.media && app.media.voice ? 'Voice' : 'Voice · add take', clips: (V.lines || []).map((l, i) => ({ a: at(A[i] ?? 0), z: at(Math.min(app.preS(), A[i + 1] ?? app.preS())), label: say(l) })) }]; }
 
   // ---------------------------------------------------------------- snap
   function points(exclude = null) { const pts = [], tot = total(); for (let b = 0; b <= tot; b++) pts.push(b);
@@ -122,7 +134,7 @@ export function createPsTimeline(app) {
   function snapB(b, alt) { if (alt) return Math.max(0, tick(b)); if (TL().magnet !== false && snapPts) { let best = null, bd = SNAP_PX / st.ppb; for (const p of snapPts) { const d = Math.abs(p - b); if (d < bd) { bd = d; best = p; } } if (best != null) { st.guide = best; return Math.max(0, tick(best)); } } st.guide = null; return Math.max(0, snapBeat(b, grid())); }
 
   // ---------------------------------------------------------------- render
-  const fmtTc = (b) => { const s = Math.max(0, b * BEAT()), f = Math.round(s * FPS), m = Math.floor(f / (FPS * 60)), sec = Math.floor(f / FPS) % 60; return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}:${String(f % FPS).padStart(2, '0')}`; };
+  const fmtTc = (b) => { const neg = b < -1e-6 && intro() ? '−' : ''; const s = neg ? -b * BEAT() : Math.max(0, b * BEAT()), f = Math.round(s * FPS), m = Math.floor(f / (FPS * 60)), sec = Math.floor(f / FPS) % 60; return `${neg}${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}:${String(f % FPS).padStart(2, '0')}`; };
   const parseTc = (s) => { const p = String(s).trim().split(/[:.]/).map(Number); if (p.some((x) => !Number.isFinite(x))) return null; let sec; if (p.length === 1) sec = p[0]; else if (p.length === 2) sec = p[0] * 60 + p[1]; else sec = p[0] * 60 + p[1] + p[2] / FPS; return sec / BEAT(); };
   const selOn = (row, seg) => { const s = st.sel; if (!s) return false; if (seg.kid) return s.kid === seg.kid; return s.rowId === row.id && Math.abs(s.a - seg.a) < 1e-6; };
   function barHtml(row, s, cls = '') { const x = xOf(s.a), w = Math.max(3, (s.z - s.a) * st.ppb), on = selOn(row, s); if (x > laneW + 40 || x + w < -40) return '';
@@ -137,13 +149,15 @@ export function createPsTimeline(app) {
     return h; }
   function render() {
     buildRows(); const tot = total(), mc = mainClips(), wa = app.cuetl.state.loop;
-    const lbl = st.ppb * 4 < 26 ? (st.ppb * 4 < 12 ? 8 : 4) : 1, b0 = Math.max(0, Math.floor(st.scroll)), b1 = Math.min(tot, Math.ceil(st.scroll + vis()));
-    let rul = ''; for (let b = b0; b <= b1; b++) { const bar = b % 4 === 0, x = xOf(b); if (!bar && st.ppb < 8) continue; rul += `<i class="ps-t${bar ? ' bar' : ''}" style="left:${x.toFixed(1)}px"></i>`;
+    const lbl = st.ppb * 4 < 26 ? (st.ppb * 4 < 12 ? 8 : 4) : 1, b0 = Math.max(-Math.floor(intro()), Math.floor(st.scroll)), b1 = Math.min(tot, Math.ceil(st.scroll + vis()));
+    let rul = ''; for (let b = Math.max(0, b0); b <= b1; b++) { const bar = b % 4 === 0, x = xOf(b); if (!bar && st.ppb < 8) continue; rul += `<i class="ps-t${bar ? ' bar' : ''}" style="left:${x.toFixed(1)}px"></i>`;
       if (bar && (b / 4) % lbl === 0) rul += `<em style="left:${(x + 4).toFixed(1)}px">${b / 4 + 1}</em>`; }
+    if (intro()) { const step = st.ppb / BEAT() < 26 ? 3 : 1; for (let s = app.preS(); s > 0.5; s -= step) { const x = xOf(secB(app.preS() - s)); rul += `<i class="ps-t bar" style="left:${x.toFixed(1)}px"></i><em style="left:${(x + 4).toFixed(1)}px">−${Math.round(s)}s</em>`; } }
     const a = wa ? wa.a : 0, z = wa ? wa.b : tot; const waH = `<div class="ps-wa${wa ? '' : ' full'}" style="left:${xOf(a).toFixed(1)}px;width:${Math.max(4, (z - a) * st.ppb).toFixed(1)}px" data-wa="body" title="Work area: drag the ends. It is the range the preview loops."><i class="ps-wah l" data-wa="a"></i><i class="ps-wah r" data-wa="z"></i></div>`;
     let h = `<div class="ps-row ruler" style="height:${RULER}px"><div class="ps-h"><span class="lbl">Work area · bar</span></div><div class="ps-l" data-zone="ruler">${rul}${waH}<div class="ps-rph"></div></div></div>`;
     h += `<div class="ps-row main" style="height:${MAINH}px"><div class="ps-h"><span class="ps-nm">Main · camera</span></div><div class="ps-l"><canvas class="ps-cv" data-cv="main"></canvas>${mc.map((s) => barHtml({ id: 'main', label: s.label, gc: 'g-main' }, { ...s, fixed: s.fixed }, 'main')).join('')}</div></div>`;
     h += `<div class="ps-row aud" style="height:${AUDH}px"><div class="ps-h"><span class="ps-nm">Audio</span></div><div class="ps-l"><canvas class="ps-cv" data-cv="aud"></canvas></div></div>`;
+    for (const r of introRows()) h += `<div class="ps-row intro" data-intro="${r.id}" style="height:${INTROH}px"><div class="ps-h"><button class="ps-nm" data-open="${r.id}">${esc(r.label)}</button></div><div class="ps-l">${r.clips.map((c) => `<div class="ps-ic-clip" data-b="${c.a}" style="left:${xOf(c.a).toFixed(1)}px;width:${Math.max(3, (c.z - c.a) * st.ppb - 2).toFixed(1)}px" title="${esc(c.label)}">${esc(c.label)}</div>`).join('')}</div></div>`;
     for (const r of rowsM) { const eye = r.eye || r.clipEye;
       h += `<div class="ps-row lay${r.on ? ' on' : ''}${r.vis === false ? ' off' : ''}${r.lock ? ' locked' : ''}" data-id="${esc(r.id)}" data-kind="${r.kind}" style="height:${ROW}px">
         <div class="ps-h" data-grip="${esc(r.id)}">${r.subs.length ? `<button class="ps-tw" data-tw="${esc(r.id)}" aria-expanded="${r.open}" aria-label="${r.open ? 'Collapse' : 'Expand'} ${esc(r.label)} properties" data-tip="${r.open ? 'Collapse' : 'Twirl down'}|Position, size and style with keyframes.|"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5l4 3.5-4 3.5z" fill="currentColor"/></svg></button>` : '<span class="ps-tw ph"></span>'}
@@ -185,7 +199,7 @@ export function createPsTimeline(app) {
   // ---- canvases: filmstrip of the film in the main clips, the audio waveform
   function paintCanvases(force) {
     const css = getComputedStyle(document.documentElement), line = css.getPropertyValue('--line-2').trim() || '#444', acc = css.getPropertyValue('--accent').trim() || '#ddd', muted = css.getPropertyValue('--muted').trim() || '#999';
-    const dpr = Math.min(2, devicePixelRatio || 1), mk = $('[data-cv="main"]', rowsEl), au = $('[data-cv="aud"]', rowsEl); const key = [cues.version, st.ppb.toFixed(3), st.scroll.toFixed(3), laneW, cache.size, (app.clip.current() || {}).ready ? app.clip.current().key : ''].join('|'); if (!force && key === paintSig) return; paintSig = key;
+    const dpr = Math.min(2, devicePixelRatio || 1), mk = $('[data-cv="main"]', rowsEl), au = $('[data-cv="aud"]', rowsEl); const key = [cues.version, st.ppb.toFixed(3), st.scroll.toFixed(3), laneW, cache.size, (app.clip.current() || {}).ready ? app.clip.current().key : '', introPkV].join('|'); if (!force && key === paintSig) return; paintSig = key;
     for (const c of rowsEl.querySelectorAll('[data-plot]')) plotBar(c, PLOT[c.dataset.plot]);
     for (const [c, h] of [[mk, MAINH], [au, AUDH]]) if (c) { c.style.width = laneW + 'px'; c.style.height = h + 'px'; if (c.width !== Math.round(laneW * dpr)) { c.width = Math.round(laneW * dpr); c.height = Math.round(h * dpr); } const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, laneW, h); }
     const t = tr(), p = P(); if (!t) return;
@@ -195,9 +209,13 @@ export function createPsTimeline(app) {
         g.restore(); } }
     if (au && t.peaks) { const g = au.getContext('2d'), mid = AUDH / 2, tot = total(), pk = t.peaks; g.fillStyle = acc; g.globalAlpha = 0.75;
       for (let x = 0; x < laneW; x++) { const b = bOf(x); if (b < 0 || b > tot) continue; const sec = p.inT + b * t.spb, c0 = Math.floor(sec / t.duration * pk.cols), c1 = Math.max(c0, Math.floor((p.inT + bOf(x + 1) * t.spb) / t.duration * pk.cols)); let v = 0; for (let c = c0; c <= Math.min(pk.cols - 1, c1); c++) v = Math.max(v, pk.max[c], -pk.min[c]); g.fillRect(x, mid - v * (mid - 3), 1, Math.max(1, 2 * v * (mid - 3))); }
+      const ib = introPk; if (ib && intro()) { const n = app.preS(); for (let x = 0; x < laneW; x++) { const b = bOf(x); if (b >= 0 || b < -intro()) continue; const s0 = (b * BEAT() + n) / n, i = Math.max(0, Math.floor(s0 * ib.length)), j = Math.max(i + 1, Math.floor((bOf(x + 1) * BEAT() + n) / n * ib.length)); let v = 0; for (let c = i; c < Math.min(j, ib.length); c++) v = Math.max(v, ib[c]); g.fillRect(x, mid - v * (mid - 3), 1, Math.max(1, 2 * v * (mid - 3))); } }
       g.globalAlpha = 1; g.fillStyle = line; g.fillRect(0, mid, laneW, 1); }
     void muted;
   }
+  let introPk = null, introPkV = 0, introSeen = null;   // peaks of the intro's sound, for the audio lane
+  function introPeaks() { if (!app.introBuffer || app.clock.playing || !(app.clip.current() || {}).ready) return; const pr = app.introBuffer(); if (pr === introSeen) return; introSeen = pr;
+    pr.then((b) => { if (!b || pr !== introSeen) return; const n = Math.round(app.preS() * b.sampleRate), d = b.getChannelData(0), N = 1200, pk = new Float32Array(N); for (let i = 0; i < N; i++) { let v = 0; for (let c = Math.floor(i * n / N); c < Math.floor((i + 1) * n / N); c++) v = Math.max(v, Math.abs(d[c] || 0)); pk[i] = Math.min(1, v); } introPk = pk; introPkV++; paintSig = ''; }); }
   const qOf = (tw) => Math.pow(2, Math.round(Math.log2(Math.max(1 / 16, tw / st.ppb))));
   function thumbTick() {
     if (st.view !== 'layers' || $('#studio').hidden || app.store.session.exporting || !tr()) return; const e = app.clip.current(); if (!e || !e.ready) return; const p = P(), t = tr(), now = performance.now();
@@ -211,14 +229,14 @@ export function createPsTimeline(app) {
 
   // ---------------------------------------------------------------- view
   function measure() { HEAD = window.innerWidth <= 900 ? 132 : 184; const w = Math.max(200, rowsEl.clientWidth - HEAD); if (Math.abs(w - laneW) > 0.5) { laneW = w; dirty = true; } }
-  function fit() { measure(); st.ppb = Math.max(2, (laneW - 16) / total()); st.scroll = 0; st.fitFor = total(); st.fitted = true; dirty = true; syncZoom(); }
-  const minPpb = () => Math.max(2, (laneW - 16) / total());
-  function clampScroll() { st.scroll = Math.max(-0.5, Math.min(st.scroll, Math.max(-0.5, total() - vis() + 1))); }
+  function fit() { measure(); st.ppb = Math.max(2, (laneW - 16) / (total() + intro())); st.scroll = -intro(); st.fitFor = total() + intro(); st.fitted = true; dirty = true; syncZoom(); }
+  const minPpb = () => Math.max(2, (laneW - 16) / (total() + intro()));
+  function clampScroll() { const lo = -intro() - (intro() ? 0 : 0.5); st.scroll = Math.max(lo, Math.min(st.scroll, Math.max(lo, total() - vis() + 1))); }
   function zoomAt(ppb, x = laneW / 2) { st.fitted = false; const b0 = bOf(x); st.ppb = Math.max(minPpb() * 0.999, Math.min(480, ppb)); st.scroll = b0 - x / st.ppb; clampScroll(); dirty = true; syncZoom(); }
   function syncZoom() { const lo = Math.log(minPpb()), hi = Math.log(480); zoomIn.value = String(Math.round(100 * (Math.log(st.ppb) - lo) / (hi - lo))); }
   function zoomVal(v) { const lo = Math.log(minPpb()), hi = Math.log(480); const f = laneW / 2, ph = xOf(app.cuetl.state.playhead); zoomAt(Math.exp(lo + (hi - lo) * v / 100), ph > 0 && ph < laneW ? ph : f); }
   function follow() { if (!st.center || !app.clock.playing || drag) return; const want = app.cuetl.state.playhead - vis() / 2; if (Math.abs(want - st.scroll) > 0.02) { st.scroll = want; clampScroll(); dirty = true; } }
-  function seekBeat(b) { const bt = BEAT(); const bb = Math.max(0, Math.min(total(), b)); let t = bb * bt; t = Math.min(Math.round(t * FPS) / FPS, total() * bt - 1 / FPS); app.actions.seek(P().inT + t); app.cuetl.setTime(t); dirty = true; }
+  function seekBeat(b) { const bt = BEAT(); const bb = Math.max(-intro(), Math.min(total(), b)); let t = bb * bt; t = Math.min(Math.round(t * FPS) / FPS, total() * bt - 1 / FPS); app.actions.seek(P().inT + t); app.cuetl.setTime(t); dirty = true; }
   const seekTime = (dt) => { const b = app.cuetl.state.playhead * BEAT() + dt; seekBeat(b / BEAT()); };
 
   // ---------------------------------------------------------------- cue-sheet writers (each = one undo step with a History name)
@@ -306,6 +324,7 @@ export function createPsTimeline(app) {
     if (eye) { if (app.layers) app.layers.toggleEye(eye.dataset.eye); dirty = true; return; } if (lk) { if (app.layers) app.layers.toggleLock(lk.dataset.lock); dirty = true; return; }
     if (pick) { st.sel = null; st.focusRow = pick.dataset.pick; if (app.layers) app.layers.select(pick.dataset.pick); dirty = true; return; }
     if (sw) return stopwatch(sw.dataset.sw); if (kf) return kfToggle(kf.dataset.kf); if (kp) return void kfJump(kp.dataset.kp, -1); if (kn) return void kfJump(kn.dataset.kn, 1);
+    const op = t.closest('[data-open]'); if (op) { if (op.dataset.open === 'voice' && app.voiceLab) { const tab = document.querySelector('#railTabs [data-pane="media"]'); if (tab) tab.click(); const el = document.querySelector('#voiceLab'); if (el) el.scrollIntoView({ block: 'nearest' }); } else if (app.inspector) { const tab = $('.tabs [data-tab="inspect"]'); if (tab) tab.click(); app.inspector.showElement('intro'); } return; }
     if (!a || a.matches('input')) return; const act = a.dataset.a;
     if (act === 'split') splitSel(); else if (act === 'del') delSel(); else if (act === 'dup') dupSel();
     else if (act === 'speed') openMenu(a, [[0.5, '0.5x  (twice as long)'], [2, '2x  (half as long)'], [4, '4x']], (v) => speedSel(+v), 'Speed');
@@ -326,6 +345,8 @@ export function createPsTimeline(app) {
     pointers.set(e.pointerId, [e.clientX, e.clientY]); if (pointers.size === 2) { const [p1, p2] = [...pointers.values()]; pinch = { d: Math.hypot(p1[0] - p2[0], p1[1] - p2[1]) || 1, ppb: st.ppb, drag }; drag = null; try { root.setPointerCapture(e.pointerId); } catch (_) {} return; }
     const [x] = pt(e), bar = e.target.closest('.ps-bar'), kf = e.target.closest('.ps-kf'), wa = e.target.closest('[data-wa]'), grip = e.target.closest('[data-grip]'), ruler = e.target.closest('[data-zone="ruler"]');
     try { root.setPointerCapture(e.pointerId); } catch (_) {} snapPts = points(); st.guide = null;
+    const ic0 = e.target.closest('.ps-ic-clip'); if (ic0) { drag = { kind: 'scrub' }; seekBeat(+ic0.dataset.b); return; }
+    if (bar && bar.dataset.row === 'main' && +bar.dataset.z <= 1e-6) { drag = { kind: 'scrub' }; seekBeat(bOf(x)); return; }
     if (wa) { const k = wa.dataset.wa; const L = app.cuetl.state.loop || { a: 0, b: total() }; drag = { kind: 'wa', part: k, a0: L.a, z0: L.b, x0: x, moved: false }; return; }
     if (bar) { const row = bar.dataset.row, a = +bar.dataset.a, z = +bar.dataset.z, kid = bar.dataset.kid || null, rect = bar.getBoundingClientRect(), fixed = bar.classList.contains('fixed'), r = rowOf(row);
       if (r && r.lock) { selectBar(row, { a, z, kid }, kid); return; }
@@ -394,16 +415,16 @@ export function createPsTimeline(app) {
   app.store.subscribe((s, keys) => { if (keys.includes('project.timeline') || keys.includes('project')) dirty = true; });
 
   // ---------------------------------------------------------------- loop
-  let lastPh = null, lastPlaying = null, lastSel = '', lastLay = '';
+  let introAt = 0, lastPh = null, lastPlaying = null, lastSel = '', lastLay = '';
   function frame() {
     requestAnimationFrame(frame); if (st.view !== 'layers' || $('#studio').hidden) return;
-    if (st.fitFor && Math.abs(total() - st.fitFor) > 0.5 && tr()) { const was = st.ppb <= minPpb() * 1.02; st.fitFor = total(); if (was) fit(); }
+    if (st.fitFor && Math.abs(total() + intro() - st.fitFor) > 0.5 && tr()) { st.fitFor = total() + intro(); if (st.fitted) fit(); }
     const ph = app.cuetl.state.playhead; if (ph !== lastPh) { lastPh = ph; follow(); }
     const sel = app.cuetl.state.sel.size && app.cuetl.selected ? app.cuetl.selected().map(([, k]) => k.id).join() : ''; if (sel !== lastSel) { lastSel = sel; if (sel && (!st.sel || !sel.split(',').includes(st.sel.kid || ''))) { const k = app.cuetl.selected()[0]; if (k) { const r = k[0].path === 'camera.shot' ? { id: 'main' } : rowsM.find((q) => q.kid === k[1].id); if (r) st.sel = { rowId: r.id, a: k[1].b, z: k[1].b + (k[0].kind === 'clip' ? k[1].dur ?? 1 : 0), kid: k[1].id }; } } dirty = true; }
     if (app.layers) { const lm = app.layers.model().map(([, rows]) => rows.map((r) => r.id + r.on).join()).join(); if (lm !== lastLay) { lastLay = lm; dirty = true; } }
-    measure(); const s = [cues.version, st.ppb.toFixed(3), st.scroll.toFixed(3), laneW, [...st.open].join(), st.sel ? [st.sel.rowId, st.sel.a, st.sel.z, st.sel.kid].join() : '', app.cuetl.state.loop ? app.cuetl.state.loop.a + '/' + app.cuetl.state.loop.b : '', TL().magnet, TL().snap, total(), (st.open.size && !app.clock.playing ? app.cuetl.state.playhead.toFixed(4) : '')].join('|');
+    measure(); const s = [(app.media && app.media.voice) ? app.media.voice.name : '', app.preS(), cues.version, st.ppb.toFixed(3), st.scroll.toFixed(3), laneW, [...st.open].join(), st.sel ? [st.sel.rowId, st.sel.a, st.sel.z, st.sel.kid].join() : '', app.cuetl.state.loop ? app.cuetl.state.loop.a + '/' + app.cuetl.state.loop.b : '', TL().magnet, TL().snap, total(), (st.open.size && !app.clock.playing ? app.cuetl.state.playhead.toFixed(4) : '')].join('|');
     if (dirty || s !== sig) { if (!drag || drag.kind !== 'reorder') { sig = s; dirty = false; render(); } } else { placePlayhead(); }
-    thumbTick(); paintCanvases(false);
+    if (performance.now() - (introAt || 0) > 700) { introAt = performance.now(); introPeaks(); } thumbTick(); paintCanvases(false);
     const tc = fmtTc(ph); if (tc !== lastTc && document.activeElement !== tcIn) { lastTc = tc; tcIn.value = tc; }
   }
   dock.dataset.view = st.view; for (const b of seg.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === st.view));

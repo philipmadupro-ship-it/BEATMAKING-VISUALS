@@ -78,10 +78,10 @@ export function createMonitor(app) {
 
   // ---------------------------------------------------------------- transport: frame step, loop in/out
   const fps = () => P().export.fps || 30;
-  function stepFrames(n) { const p = P(); app.clock.pause(); app.actions.seek(Math.max(p.inT, Math.min(p.outT - 1 / fps(), app.clock.time() + n / fps()))); }
+  function stepFrames(n) { const p = P(); app.clock.pause(); app.actions.seek(Math.max(app.actions.startT(), Math.min(p.outT - 1 / fps(), app.clock.time() + n / fps()))); }
   $('#frBack').addEventListener('click', () => stepFrames(-1)); $('#frFwd').addEventListener('click', () => stepFrames(1));
   function loopIO(on) { const T = tl(), want = on == null ? !T.state.loop : on;
-    if (!want) T.clearLoop(); else if (!T.state.loop) { const a = Math.floor(T.state.playhead / 4) * 4, tot = (P().outT - P().inT) / track().spb; T.state.loop = { a, b: Math.min(tot, a + 16) }; T.markDirty(); app.actions.loopChanged && app.actions.loopChanged(); }
+    if (!want) T.clearLoop(); else if (!T.state.loop) { const a = Math.max(0, Math.floor(T.state.playhead / 4) * 4), tot = (P().outT - P().inT) / track().spb; T.state.loop = { a, b: Math.min(tot, a + 16) }; T.markDirty(); app.actions.loopChanged && app.actions.loopChanged(); }
     syncLoop(); }
   const syncLoop = () => $('#loopIOBtn').setAttribute('aria-pressed', String(!!(tl() && tl().state.loop)));
   $('#loopIOBtn').addEventListener('click', () => loopIO());
