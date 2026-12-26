@@ -144,7 +144,7 @@ export function createStudio(app) {
   function lock(id, on) { const key = id.startsWith('win.') ? id : 'win.' + id; app.cues.edit((s) => { s.meta.locks = { ...(s.meta.locks || {}) }; if (on) s.meta.locks[key] = true; else delete s.meta.locks[key]; }, `${on ? 'lock' : 'unlock'} ${nameOf(key.slice(4))}`); if (on && pick === key.slice(4)) showPick(); }
   function hover(id) { hoverId = id || null; showPick(); }
   app.videoLayer = createVideoLayer(app);
-  layers = createLayers(app, $('#layerList'), { pick: (id) => select(id, { quiet: true }), hover, lock, isLocked: (id) => !!locks()[id] });
+  app.layers = layers = createLayers(app, $('#layerList'), { pick: (id) => select(id, { quiet: true }), hover, lock, isLocked: (id) => !!locks()[id] });
   if (window.ResizeObserver) new ResizeObserver(() => { if (!$('#studio').hidden) layout(); }).observe(stage);
   // ---- transport
   const setPlayIcon = () => { const pl = app.clock.playing; $('#playIco').innerHTML = pl ? '<path d="M3 2h4v12H3zM9 2h4v12H9z" fill="currentColor"/>' : '<path d="M4 2l10 6-10 6z" fill="currentColor"/>'; $('#playBtn').setAttribute('aria-label', pl ? 'Pause' : 'Play'); };
@@ -212,7 +212,7 @@ export function createStudio(app) {
     if (mod && k === 'c') { if (T.copy()) e.preventDefault(); return; }
     if (mod && (k === 'v' || k === 'V') && e.shiftKey) { if (T.pasteAttributes()) e.preventDefault(); return; }
     if (mod && k === 'v') { if (T.paste()) e.preventDefault(); return; }
-    if (mod && k === 'd') { e.preventDefault(); T.duplicate(); return; }
+    if (mod && k === 'd') { e.preventDefault(); if (app.psTl && app.psTl.active) app.psTl.duplicate(); else T.duplicate(); return; }
     if (mod && k === 'a') { e.preventDefault(); T.selectAll(); return; }
     if (mod) return;
     if (k === ' ') { e.preventDefault(); shuttle = 0; app.actions.togglePlay(); }
@@ -221,8 +221,8 @@ export function createStudio(app) {
     else if (k === 'j' || k === 'J') { if (app.clock.playing) app.clock.pause(); shuttle = shuttle < 0 ? Math.max(-4, shuttle * 2) : -1; lastNow = performance.now(); }
     else if (k === 'i' || k === 'I') T.setLoopIn();
     else if (k === 'o' || k === 'O') T.setLoopOut();
-    else if (k === 's' || k === 'S') T.split();
-    else if (k === 'Delete' || k === 'Backspace') { if (T.del()) e.preventDefault(); }
+    else if (k === 's' || k === 'S') { if (app.psTl && app.psTl.active) app.psTl.split(); else T.split(); }
+    else if (k === 'Delete' || k === 'Backspace') { if (app.psTl && app.psTl.active && app.psTl.sel ? app.psTl.del() : T.del()) e.preventDefault(); }
     else if (k === 'Escape') { if (T.selected().length) T.clearSel(); else T.clearLoop(); }
     else if (k === 'ArrowRight' || k === 'ArrowLeft') { e.preventDefault(); const d = k === 'ArrowRight' ? 1 : -1; if (!T.nudge(d, e.shiftKey)) seekB(snapBeat(T.state.playhead, grid) + d * (e.shiftKey ? 4 : grid)); }
     else if (k === 'ArrowUp' || k === 'ArrowDown') { if (T.nudgeValue(k === 'ArrowUp' ? 1 : -1)) e.preventDefault(); }

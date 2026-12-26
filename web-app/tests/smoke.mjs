@@ -40,7 +40,7 @@ const shot = (f) => page.screenshot({ path: path.join(SHOTS, f) });
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const t0 = Date.now();
 await page.goto(URL0);
-await ev(() => { try { localStorage.clear(); localStorage.setItem('u2c.mode.v1', 'pro'); } catch (_) {} }); await page.reload();
+await ev(() => { try { localStorage.clear(); localStorage.setItem('u2c.mode.v1', 'pro'); localStorage.setItem('u2c.tlview', 'tracks'); } catch (_) {} }); await page.reload();
 await page.waitForFunction(() => document.documentElement.dataset.track === '1', null, { timeout: 120000 });
 ok('boot + demo analysis', true, ((Date.now() - t0) / 1000).toFixed(1) + ' s');
 // ---- upload the test beat
@@ -277,7 +277,7 @@ await page.keyboard.press('ControlOrMeta+z');   // paste attributes
 // 10. effect controls: grouped per element, mini key strip per animated property, scrubby label, ‹ › per property
 await tlEv(() => window.u2c.cuetl.clearSel()); await page.click('.tabs [data-tab="inspect"]'); await page.selectOption('#insp [data-k="element"]', 'pendant'); await page.waitForTimeout(100);
 const fxv = await ev(() => ({ groups: document.querySelectorAll('#insp details.fx').length, strips: document.querySelectorAll('#insp .prop[data-path="pendant.amp"] .kstrip i').length }));
-const lb = await page.locator('#insp .prop[data-path="pendant.period"] [data-scrub]').boundingBox(); const per0 = await tlEv(() => window.u2c.cues.ev().value('pendant.period', window.u2c.cuetl.state.playhead, 2));
+const perL = page.locator('#insp .prop[data-path="pendant.period"] [data-scrub]'); await perL.scrollIntoViewIfNeeded(); const lb = await perL.boundingBox(); const per0 = await tlEv(() => window.u2c.cues.ev().value('pendant.period', window.u2c.cuetl.state.playhead, 2));
 await page.mouse.move(lb.x + 10, lb.y + lb.height / 2); await page.mouse.down(); await page.mouse.move(lb.x + 40, lb.y + lb.height / 2, { steps: 4 }); await page.mouse.up();
 const per1 = await tlEv(() => window.u2c.cues.ev().value('pendant.period', window.u2c.cuetl.state.playhead, 2)); await page.focus('#cueCv'); await page.keyboard.press('ControlOrMeta+z');
 await seekB(0.5); await page.click('#insp .prop[data-path="pendant.amp"] [data-act="nk"]'); const ecNav = await tlEv(() => window.u2c.cuetl.state.playhead);
