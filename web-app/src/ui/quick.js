@@ -89,7 +89,7 @@ export function createQuick(app) {
   function render() {
     if (busy || root.contains(document.activeElement) && document.activeElement.matches('input[type=text],input:not([type]),select')) return;
     root.innerHTML = G.map(([name, sub, cs], gi) => `<details class="qg" data-g="${name}" ${open[name] ? 'open' : ''}><summary><b>${name}</b><span class="hint">${sub}</span></summary>
-      ${cs.filter(shown).map((c) => { const v = value(c.id); return `<div class="qc" data-id="${esc(c.id)}"><div class="qc-h"><span class="qc-l">${esc(c.label)}</span><output class="qc-v" data-out="${esc(c.id)}">${esc(fmt(c, v))}</output></div>${ctl(c, v)}${c.hint ? `<p class="qc-hint" id="qh-${esc(c.id)}">${esc(c.hint)}</p>` : ''}</div>`; }).join('')}</details>`).join('');
+      ${cs.filter(shown).map((c) => { const v = value(c.id); return `<div class="qc" data-id="${esc(c.id)}"${c.hint ? ` title="${esc(c.hint)}"` : ''}><div class="qc-h"><span class="qc-l">${esc(c.label)}</span><output class="qc-v" data-out="${esc(c.id)}">${esc(fmt(c, v))}</output></div>${ctl(c, v)}${c.hint ? `<p class="qc-hint" id="qh-${esc(c.id)}">${esc(c.hint)}</p>` : ''}</div>`; }).join('')}</details>`).join('');
   }
   const ctlOf = (id) => G.flatMap((g) => g[2]).find((x) => x.id === id);
   /** Set a control by id (v in the control's own units: numbers as the cue value). */

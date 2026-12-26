@@ -1006,17 +1006,22 @@ body.simple #pane-inspect{padding-top:14px}
 #dock #tlMenu{width:280px;min-width:0}
 #dock #tlMenu .menu-r>span{white-space:nowrap}
 @media (min-width:900px) and (max-width:1360px){body:not(.simple) #zoomSeg{display:none}}
-/* Layers view of the dock: one tools row (edit the clip on the left, zoom and time on the right), then the rows */
-#studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]),body.simple #studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]){grid-template-rows:minmax(0,1fr) clamp(296px,35vh,420px)}
-.pstl{display:grid;grid-template:"t f" 34px "r r" minmax(0,1fr)/minmax(0,1fr) auto;border:0;background:var(--bg);border-top:1px solid var(--line)}
-.ps-top{grid-area:t}.ps-foot{grid-area:f}.ps-scroll{grid-area:r;border-top:1px solid var(--line)}
-.ps-top,.ps-foot{flex-wrap:nowrap;border:0;padding:0;background:none;font-family:var(--sans);min-width:0}
-.ps-top [data-a="undo"],.ps-top [data-a="redo"],.ps-top [data-a="magnet"],.ps-top .sep,.ps-foot .sep,.ps-foot [data-a="first"],.ps-foot [data-a="fprev"],.ps-foot [data-a="play"],.ps-foot [data-a="fnext"],.ps-foot [data-a="mute"],.ps-foot [data-a="split"]{display:none}
-#dock[data-view="layers"] #zoomOut,#dock[data-view="layers"] #zoomIn,#dock[data-view="layers"] #zoomFit,#dock[data-view="layers"] #graphBtn{display:none}
-.ps-tb{font:500 12.5px/1 var(--sans);text-transform:none;letter-spacing:0;color:var(--muted);height:28px}.ps-tb:hover:not(:disabled){color:var(--fg);background:var(--ctl-h);border-color:transparent}
+/* Layers view of the dock: the clip tools share the dock's one toolbar, then only rows */
+#studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]),body.simple #studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]){grid-template-rows:minmax(0,1fr) clamp(236px,29vh,340px)}
+.pstl{display:flex;border:0;background:var(--bg);border-top:1px solid var(--line)}
+.ps-scroll{flex:1}
+.ps-top,.ps-foot{flex-wrap:nowrap;border:0;padding:0;background:none;gap:0;min-width:0;flex:none}
+.ps-foot{gap:8px}.ps-tc{display:none}.ps-zoom{color:var(--muted)}
+#dock[data-view="tracks"] .ps-top,#dock[data-view="tracks"] .ps-foot{display:none}
+#dock[data-view="layers"] #zoomOut,#dock[data-view="layers"] #zoomIn,#dock[data-view="layers"] #zoomFit,#dock[data-view="layers"] #graphBtn,#dock[data-view="layers"] .cuebar .sep{display:none}
+.ps-tb{height:28px;width:28px;padding:0;justify-content:center;color:var(--muted)}.ps-tb:hover:not(:disabled){color:var(--fg);background:var(--ctl-h);border-color:transparent}
 .ps-tb[aria-pressed="true"]{border-color:transparent;background:var(--ctl-h);color:var(--fg)}
-.ps-hint{display:none}.ps-foot input[type=range]{width:110px}.ps-foot .lbl{font-size:12px}
+.ps-foot input[type=range]{width:72px}
 .ps-tc .inp{letter-spacing:0;border-color:transparent;background:var(--ctl-h);min-height:26px;height:26px}
+@media (min-width:1600px){.ps-tc{display:flex}.ps-foot input[type=range]{width:120px}}
+@media (max-width:1360px){#dock[data-view="layers"] .tg-add button:last-child{display:none}}
+.ps-vis{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--fg) 58%,var(--panel));pointer-events:none}
+.ps-mk{position:absolute;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;background:var(--fg);outline:1.5px solid var(--bg);transform:rotate(45deg);pointer-events:none}
 .ps-h .lbl{font:500 12px/1 var(--sans);color:var(--faint);padding-left:8px}
 .ps-nm{font:500 12.5px/1.4 var(--sans);text-transform:none;letter-spacing:0}.ps-nm small{font:400 11px var(--mono)}
 .ps-row.lay.on .ps-h{box-shadow:none;background:color-mix(in srgb,var(--fg) 9%,var(--panel))}
@@ -1025,8 +1030,18 @@ body.simple #pane-inspect{padding-top:14px}
 .ps-bar.g-brand{background:color-mix(in srgb,var(--fg) 18%,var(--panel))}.ps-bar.g-scene{background:color-mix(in srgb,var(--fg) 12%,var(--panel))}.ps-bar.g-fx{background:color-mix(in srgb,var(--accent) 62%,var(--panel))}
 .ps-tm{font-size:11px;top:3px}.ps-row.ruler .ps-l em{font:500 11px var(--mono);color:var(--muted)}
 .ps-ph{background:var(--fg);box-shadow:none}.ps-rph{background:var(--fg)}
-@media (max-width:900px){.pstl{grid-template:"t" 36px "r" minmax(240px,1fr) "f" 36px/minmax(0,1fr)}}
+@media (max-width:900px){}
 .ps-bar span{display:block}.ps-bar span::first-letter{text-transform:uppercase}
 #dock[data-view="layers"] .tg-how{display:none}
 @media (max-width:900px){#dock[data-view="layers"] .tl-guide{display:none}#dock .cuebar{flex-wrap:nowrap}#dock .cuebar .inrow{flex-wrap:nowrap}.transport{gap:4px}.transport .inp{margin-left:6px}}
 @media (max-width:900px){.ps-h{gap:2px}.ps-h .ps-ic[data-lock]{display:none}}
+/* round 2: phone dock, denser settings, stronger control outlines */
+.ps-ic,.ps-tw{min-width:24px;min-height:24px}.ps-kn button{min-width:24px;min-height:24px}
+.qc-hint{display:none}.qc{padding:2px 0 6px}
+.lookgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.lookgrid .lk canvas{aspect-ratio:4/5;object-fit:cover;filter:brightness(1.45)}
+@media (max-width:900px){.ps-foot{display:none}.pip{transform:scale(.62);transform-origin:100% 100%;bottom:44px}.ps-h .ph{display:none}
+.statusbar>*:not(.sb-pos){display:none}}
+.inp,select.inp,.segc,.seg,.sw i{border-color:color-mix(in srgb,var(--fg) 38%,var(--bg))}
+@media (min-width:901px){body:not(.simple) #studio:has(#dock[data-view="layers"]):not([style*="--dock-h"]){grid-template-rows:minmax(0,1fr) clamp(300px,36vh,420px)}}
+@media (max-width:900px){.ps-h .ps-tw.ph{display:block}}
+input[type=checkbox],input[type=radio]{accent-color:var(--fg)}

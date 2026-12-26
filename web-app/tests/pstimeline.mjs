@@ -61,11 +61,11 @@ const winId = 'win.spectrum';
 // ---------------------------------------------------------------- 1. one row per layer, same order + names as the Layers panel
 const R0 = await layerRows(), L0 = await panelRows();
 const lay = await ev(() => ({ view: document.querySelector('#dock').dataset.view, canvasHidden: getComputedStyle(document.querySelector('.cuewrap')).display === 'none', main: !!document.querySelector('#psTl .ps-row.main'), aud: !!document.querySelector('#psTl .ps-row.aud'), ruler: !!document.querySelector('#psTl .ps-row.ruler'),
-  bars: document.querySelectorAll('#psTl .ps-row.lay .ps-bar').length, foot: [...document.querySelectorAll('#psTl .ps-foot [data-a]')].map((b) => b.dataset.a) }));
+  bars: document.querySelectorAll('#psTl .ps-row.lay .ps-bar').length, foot: [...document.querySelectorAll('#dock .cuebar [data-a]')].map((b) => b.dataset.a) }));
 await shot('layers-view-1440.png');
 ok('Layers view is the default: ruler, main track, audio track, one row per layer, a bar on each', lay.view === 'layers' && lay.canvasHidden && lay.main && lay.aud && lay.ruler && R0.length >= 10 && lay.bars >= R0.length, JSON.stringify({ rows: R0.length, bars: lay.bars }));
 ok('rows have the same order and names as the Layers panel', R0.length === L0.length && R0.every((r, i) => r.id === L0[i].id && r.name === L0[i].name), `${R0.length} rows · first ${R0.slice(0, 3).map((r) => r.name).join(', ')}`);
-ok('bottom bar: first / previous / play / next frame, mute, split, transition, zoom, timecode', ['first', 'fprev', 'play', 'fnext', 'mute', 'split', 'trans', 'zoom', 'tc'].every((a) => lay.foot.includes(a)), lay.foot.join(','));
+ok('one tools row: split, delete, duplicate, speed, transition, centred playhead, timecode, zoom', ['split', 'del', 'dup', 'speed', 'trans', 'center', 'tc', 'zoom'].every((a) => lay.foot.includes(a)), lay.foot.join(','));
 
 // ---------------------------------------------------------------- 2. layer sync both ways
 await page.click(`#psTl [data-pick="${winId}"]`);
@@ -85,7 +85,7 @@ ok('layer sync: select, eye and lock go both ways (timeline <-> Layers panel)', 
 await ev(() => { document.querySelector('#psTl .ps-scroll').scrollTop = 0; });
 const wins = (await layerRows()).filter((r) => r.id.startsWith('win.')).map((r) => r.id), A = wins[2], B = wins[0];
 const ha = await box(`#psTl .ps-row.lay[data-id="${A}"] .ps-h`), hb = await box(`#psTl .ps-row.lay[data-id="${B}"] .ps-h`);
-await page.mouse.move(ha.x + 70, ha.y + ha.height / 2); await page.mouse.down(); await page.mouse.move(ha.x + 70, ha.y - 20, { steps: 3 }); await page.mouse.move(hb.x + 70, hb.y + 4, { steps: 6 }); await page.mouse.up();
+await page.mouse.move(ha.x + 120, ha.y + ha.height / 2); await page.mouse.down(); await page.mouse.move(ha.x + 120, ha.y - 20, { steps: 3 }); await page.mouse.move(hb.x + 120, hb.y + 4, { steps: 6 }); await page.mouse.up();
 const reord = await until(([a, b]) => { const ids = [...document.querySelectorAll('#layerList .layer')].map((r) => r.dataset.id); return ids.indexOf(a) < ids.indexOf(b) && ids.indexOf(a) >= 0; }, [A, B]);
 const R1 = await layerRows(), L1 = await panelRows(), h1 = await hist();
 ok('reorder: drag a row header; the Layers panel follows, one undo step "reorder layers"', reord && R1.every((r, i) => r.id === L1[i].id) && h1[h1.length - 1] === 'reorder layers', `${B} ← ${A} · ${h1[h1.length - 1]}`);
@@ -145,7 +145,7 @@ await page.click(`#psTl .ps-row.lay[data-id="${winId}"] .ps-bar`, { position: { 
 await until((id) => window.u2c.psTl.sel && window.u2c.psTl.sel.rowId === id, winId);
 const insp = await ev(() => document.querySelector('.tabs [data-tab="inspect"]').getAttribute('aria-selected') ?? document.querySelector('.tabs [data-tab="inspect"]').className);
 const cutsA = await ev((id) => (window.u2c.cues.sheet.meta.cuts || {})[id] || [], winId);
-await page.click('#psTl .ps-top [data-a="split"]');
+await page.click('#dock .ps-top [data-a="split"]');
 await until((id) => ((window.u2c.cues.sheet.meta.cuts || {})[id] || []).length === 1 && document.querySelectorAll(`#psTl .ps-row.lay[data-id="${id}"] .ps-bar`).length === 2, winId);
 const split = await ev((id) => ({ cuts: window.u2c.cues.sheet.meta.cuts[id], segs: document.querySelectorAll(`#psTl .ps-row.lay[data-id="${id}"] .ps-bar`).length, vis: window.u2c.psTl.intervalsOf(`${id}.visible`) }), winId);
 const h4 = await hist();
@@ -153,7 +153,7 @@ ok('split (scissors): the selected layer bar is cut at the playhead into two cli
 await shot('split-1440.png');
 // delete the second half: a gap
 await page.click(`#psTl .ps-row.lay[data-id="${winId}"] .ps-bar >> nth=1`, { position: { x: 20, y: 10 } });
-await page.click('#psTl .ps-top [data-a="del"]');
+await page.click('#dock .ps-top [data-a="del"]');
 await until((id) => window.u2c.psTl.intervalsOf(`${id}.visible`)[0][1] < 25, winId);
 const del = await ev((id) => window.u2c.psTl.intervalsOf(`${id}.visible`), winId);
 ok('delete: the clip after the cut leaves a gap (win.<id>.visible turns off at the cut)', del.length === 1 && Math.abs(del[0][1] - 24) < 1e-6, JSON.stringify(del));
@@ -166,17 +166,17 @@ await until((id) => !!document.querySelector(`#psTl .ps-bar[data-kid="${id}"]`),
 await seekBeat(12);
 await page.click(`#psTl .ps-bar[data-kid="${fxId}"]`, { position: { x: 30, y: 10 } });
 const opened = await until(() => !!document.querySelector('#insp') && document.querySelector('#insp').innerText.length > 5);
-await page.click('#psTl .ps-top [data-a="split"]');
+await page.click('#dock .ps-top [data-a="split"]');
 await until(() => window.u2c.cues.sheet.tracks.find((t) => t.path === 'ufx.neg').keys.length === 2);
 const fxs = await ev(() => window.u2c.cues.sheet.tracks.find((t) => t.path === 'ufx.neg').keys.map((k) => [k.b, k.dur]));
 ok('split an effect clip at the playhead (two keys, same total length); clicking a clip opens its settings', fxs.length === 2 && fxs[0][0] === 8 && fxs[0][1] === 4 && fxs[1][0] === 12 && fxs[1][1] === 4 && opened, JSON.stringify(fxs));
-await page.click('#psTl .ps-top [data-a="dup"]');
+await page.click('#dock .ps-top [data-a="dup"]');
 await until(() => window.u2c.cues.sheet.tracks.find((t) => t.path === 'ufx.neg').keys.length === 3);
 const hd = await hist();
 ok('duplicate: a copy right after the clip (one undo step with a name)', /^duplicate /.test(hd[hd.length - 1]), hd[hd.length - 1]);
-await page.click('#psTl .ps-top [data-a="speed"]'); await page.click('.ps-menu [data-m="2"]');
+await page.click('#dock .ps-top [data-a="speed"]'); await page.click('.ps-menu [data-m="2"]');
 await until(() => window.u2c.cues.sheet.tracks.find((t) => t.path === 'ufx.neg').keys.some((k) => k.dur === 2));
-await page.click('#psTl .ps-foot [data-a="trans"]'); await page.click('.ps-menu [data-m="fade"]');
+await page.click('#dock .ps-top [data-a="trans"]'); await page.click('.ps-menu [data-m="fade"]');
 await until(() => window.u2c.cues.sheet.tracks.find((t) => t.path === 'ufx.neg').keys.some((k) => k.trans === 'fade'));
 const tk = await ev(() => window.u2c.cues.sheet.tracks.find((t) => t.path === 'ufx.neg').keys.find((k) => k.trans === 'fade'));
 const ht = await hist();
@@ -186,7 +186,7 @@ await ev(() => { const a = window.u2c; a.cues.edit((s) => { s.tracks = s.tracks.
 // main track: split at the playhead adds a camera cut key
 await seekBeat(21);
 const nShot0 = await ev(() => window.u2c.cues.sheet.tracks.find((t) => t.path === 'camera.shot').keys.length);
-await page.click('#psTl .ps-top [data-a="split"]');
+await page.click('#dock .ps-top [data-a="split"]');
 await until((n) => window.u2c.cues.sheet.tracks.find((t) => t.path === 'camera.shot').keys.length === n + 1, nShot0);
 const h5 = await hist();
 ok('main track: scissors with nothing selected cuts the camera clip under the playhead (a camera key, one undo step)', /^split shot$/.test(h5[h5.length - 1]), h5[h5.length - 1]);
@@ -210,12 +210,12 @@ await ev(() => window.u2c.cuetl.clearLoop());
 // ---------------------------------------------------------------- 7. magnet, zoom, pinch / ctrl+wheel, timecode
 const mg0 = await ev(() => window.u2c.store.project.timeline.magnet !== false);
 await page.click('#magnetBtn');
-await until((m) => (window.u2c.store.project.timeline.magnet !== false) !== m && document.querySelector('#psTl [data-a="magnet"]').getAttribute('aria-pressed') === String(!m), mg0);
-const mg1 = await ev(() => ({ on: window.u2c.store.project.timeline.magnet !== false, pressed: document.querySelector('#psTl [data-a="magnet"]').getAttribute('aria-pressed') }));
+await until((m) => (window.u2c.store.project.timeline.magnet !== false) !== m && document.querySelector('#magnetBtn').getAttribute('aria-pressed') === String(!m), mg0);
+const mg1 = await ev(() => ({ on: window.u2c.store.project.timeline.magnet !== false, pressed: document.querySelector('#magnetBtn').getAttribute('aria-pressed') }));
 await page.click('#magnetBtn');
 ok('magnet toggle (snap to clips, playhead, beats, markers) flips and flips back', mg0 === true && mg1.on === false && mg1.pressed === 'false' && (await until(() => window.u2c.store.project.timeline.magnet !== false)));
 const z0 = await ev(() => window.u2c.psTl.ppb);
-await ev(() => { const z = document.querySelector('#psTl [data-a="zoom"]'); z.value = '60'; z.dispatchEvent(new Event('input', { bubbles: true })); });
+await ev(() => { const z = document.querySelector('#dock [data-a="zoom"]'); z.value = '60'; z.dispatchEvent(new Event('input', { bubbles: true })); });
 await until((z) => window.u2c.psTl.ppb > z * 1.5, z0);
 const z1 = await ev(() => window.u2c.psTl.ppb);
 const lane = await box('#psTl .ps-scroll'); await page.mouse.move(lane.x + 500, lane.y + 12);
@@ -224,9 +224,9 @@ await until((z) => window.u2c.psTl.ppb > z * 1.1, z1);
 const z2 = await ev(() => window.u2c.psTl.ppb);
 ok('zoom: the slider and ctrl + wheel (a trackpad pinch) scale the time axis', z1 > z0 * 1.5 && z2 > z1 * 1.1, `${z0.toFixed(1)} → ${z1.toFixed(1)} → ${z2.toFixed(1)} px / beat`);
 await ev(() => window.u2c.psTl.fit());
-await page.fill('#psTl [data-a="tc"]', '00:02:15'); await page.press('#psTl [data-a="tc"]', 'Enter');
+await page.setViewportSize({ width: 1720, height: 900 }); await page.fill('#dock [data-a="tc"]', '00:02:15'); await page.press('#dock [data-a="tc"]', 'Enter'); await page.setViewportSize({ width: 1440, height: 900 });   // the timecode field shows on wide windows
 await until(() => Math.abs(window.u2c.cuetl.state.playhead * window.u2c.store.session.track.spb - 2.5) < 0.04);
-const tc = await ev(() => ({ s: window.u2c.cuetl.state.playhead * window.u2c.store.session.track.spb, v: document.querySelector('#psTl [data-a="tc"]').value }));
+const tc = await ev(() => ({ s: window.u2c.cuetl.state.playhead * window.u2c.store.session.track.spb, v: document.querySelector('#dock [data-a="tc"]').value }));
 await page.click('#frFwd'); await until((s) => window.u2c.cuetl.state.playhead * window.u2c.store.session.track.spb > s + 0.02, tc.s);
 await page.click('#restartBtn'); await until(() => window.u2c.cuetl.state.playhead < 0.01);
 ok('timecode field (mm:ss:ff) jumps the playhead; next frame / first frame buttons work', Math.abs(tc.s - 2.5) < 0.04, JSON.stringify(tc));

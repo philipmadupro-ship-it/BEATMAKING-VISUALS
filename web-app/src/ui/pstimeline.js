@@ -18,7 +18,7 @@ import { UFX_TYPES, isUfx } from '../v8/usereffects.js';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const tick = (b) => Math.round(b * PPQ) / PPQ;
-const FPS = 30, ROW = 30, SUBH = 24, MAINH = 50, AUDH = 34, RULER = 24, MIN_LEN = 1 / 16, SNAP_PX = 7;
+const FPS = 30, ROW = 26, SUBH = 24, MAINH = 50, AUDH = 34, RULER = 24, MIN_LEN = 1 / 16, SNAP_PX = 7;
 let HEAD = 184;   // width of the row headers; narrower on a phone (measure() keeps it in step with .ps-h)
 const ic = (p, s = 14) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const I = {
@@ -43,7 +43,7 @@ export function createPsTimeline(app) {
   const total = () => { const t = tr(); return t ? Math.max(4, Math.round((P().outT - P().inT) / t.barDur) * 4) : 64; };
   const grid = () => SNAPS[TL().snap] ?? 1;
   let pref = 'layers'; try { pref = localStorage.getItem('u2c.tlview') === 'tracks' ? 'tracks' : 'layers'; } catch (_) {}
-  const st = { ppb: 24, scroll: 0, open: new Set(), sel: null, view: pref, center: true, muted: false, focusRow: null, fitFor: 0 };
+  const st = { ppb: 24, scroll: 0, open: new Set(), sel: null, view: pref, center: true, focusRow: null, fitFor: 0 };
   let laneW = 600, drag = null, sig = '', dirty = true, rowsM = [], paintSig = '', thumbKey = '', thumbPending = '', thumbAt = 0, lastThumb = 0, thumbCost = 0, lastTc = '';
   const cache = new Map(), pointers = new Map(); let pinch = null;
   const xOf = (b) => (b - st.scroll) * st.ppb, bOf = (x) => x / st.ppb + st.scroll;
@@ -52,31 +52,26 @@ export function createPsTimeline(app) {
 
   // ---------------------------------------------------------------- DOM
   const root = document.createElement('div'); root.className = 'pstl'; root.id = 'psTl'; root.setAttribute('aria-label', 'Layer timeline');
-  root.innerHTML = `<div class="ps-top" role="toolbar" aria-label="Edit the selected clip">
-      <button class="ib sm" data-a="undo" aria-label="Undo" data-tip="Undo|Cmd/Ctrl+Z|">${ic(I.undo)}</button><button class="ib sm" data-a="redo" aria-label="Redo" data-tip="Redo|Shift+Cmd/Ctrl+Z|">${ic(I.redo)}</button><span class="sep"></span>
-      <button class="ps-tb" data-a="split" data-tip="Split|Cut the selected clip at the playhead (S). With nothing selected: the main track.|">${ic(I.scissors)}<span>Split</span></button>
-      <button class="ps-tb" data-a="del" data-tip="Delete|Remove the selected clip (Del). A layer's bar becomes a gap.|">${ic(I.trash)}<span>Delete</span></button>
-      <button class="ps-tb" data-a="dup" data-tip="Duplicate|A copy right after the selected clip (Cmd/Ctrl+D).|">${ic(I.dup)}<span>Duplicate</span></button>
-      <button class="ps-tb" data-a="speed" aria-haspopup="menu" aria-expanded="false" data-tip="Speed|Shorten or stretch the selected clip: 2x = half as long.|">${ic(I.speed)}<span>Speed</span></button>
-      <span class="sep"></span><button class="ps-tb" data-a="magnet" aria-pressed="true" data-tip="Magnetic snap|Clips snap to each other, the playhead, beats and markers (Alt while dragging: off).|">${ic(I.magnet)}<span>Magnet</span></button>
-      <button class="ps-tb" data-a="center" aria-pressed="true" data-tip="Centred playhead|While playing, the timeline scrolls under a playhead held in the middle.|">${ic(I.center)}<span>Centre</span></button>
-      <span class="ps-sp"></span><span class="ps-hint" aria-live="polite"></span></div>
-    <div class="ps-scroll"><div class="ps-wrap"><div class="ps-rows"></div><div class="ps-ph" aria-hidden="true"></div></div></div>
-    <div class="ps-foot" role="toolbar" aria-label="Timeline controls">
-      <button class="ib sm" data-a="first" aria-label="First frame" data-tip="First frame|Home|">${ic(I.first)}</button><button class="ib sm" data-a="fprev" aria-label="Previous frame" data-tip="Previous frame|Left arrow|">${ic(I.prev)}</button>
-      <button class="ib sm ps-play" data-a="play" aria-label="Play" data-tip="Play / stop|Space|">${ic(I.play)}</button><button class="ib sm" data-a="fnext" aria-label="Next frame" data-tip="Next frame|Right arrow|">${ic(I.next)}</button>
-      <button class="ib sm" data-a="mute" aria-pressed="false" aria-label="Mute audio" data-tip="Mute|Silences the preview (not the export).|">${ic(I.vol)}</button><span class="sep"></span>
-      <button class="ib sm" data-a="split" aria-label="Split at the playhead" data-tip="Split at playhead|Scissors (S)|">${ic(I.scissors)}</button>
-      <button class="ib sm" data-a="trans" aria-haspopup="menu" aria-expanded="false" aria-label="Transitions" data-tip="Transition|Fade, cross-fade or zoom on the ends of the selected clip.|">${ic(I.trans)}</button><span class="sep"></span>
-      <label class="ps-zoom"><span class="lbl">Zoom</span><input type="range" min="0" max="100" step="1" value="0" aria-label="Time scale zoom" data-a="zoom"></label>
-      <span class="ps-sp"></span><label class="ps-tc"><span class="lbl">Time</span><input class="inp mono small" data-a="tc" value="00:00:00" aria-label="Timecode (minutes:seconds:frames)" spellcheck="false" autocomplete="off"></label></div>`;
+  // one tools row: these two groups sit in the dock's toolbar (transport, undo and the magnet are already there)
+  const topEl = document.createElement('div'), footEl = document.createElement('div');
+  topEl.className = 'ps-top'; topEl.setAttribute('role', 'group'); topEl.setAttribute('aria-label', 'Edit the selected clip');
+  const tool = (a, name, icon, tip, extra = '') => `<button class="ps-tb" data-a="${a}" aria-label="${name}" data-tip="${name}|${tip}|" ${extra}>${ic(icon)}</button>`;
+  topEl.innerHTML = tool('split', 'Split', I.scissors, 'Cut the selected clip at the playhead (S). With nothing selected: the main track.')
+    + tool('del', 'Delete', I.trash, "Remove the selected clip (Del). A layer's bar becomes a gap.")
+    + tool('dup', 'Duplicate', I.dup, 'A copy right after the selected clip (Cmd/Ctrl+D).')
+    + tool('speed', 'Speed', I.speed, 'Shorten or stretch the selected clip: 2x = half as long.', 'aria-haspopup="menu" aria-expanded="false"')
+    + tool('trans', 'Transition', I.trans, 'Fade, cross-fade or zoom on the ends of the selected clip.', 'aria-haspopup="menu" aria-expanded="false"')
+    + tool('center', 'Centred playhead', I.center, 'While playing, the timeline scrolls under a playhead held in the middle.', 'aria-pressed="true"');
+  footEl.className = 'ps-foot'; footEl.innerHTML = `<label class="ps-tc"><input class="inp mono small" data-a="tc" value="00:00:00" aria-label="Timecode (minutes:seconds:frames)" spellcheck="false" autocomplete="off"></label>
+      <label class="ps-zoom" title="Zoom (Ctrl + wheel)">${ic('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>')}<input type="range" min="0" max="100" step="1" value="0" aria-label="Time scale zoom" data-a="zoom"></label>`;
+  root.innerHTML = '<div class="ps-scroll"><div class="ps-wrap"><div class="ps-rows"></div><div class="ps-ph" aria-hidden="true"></div></div></div>';
   dock.insertBefore(root, cvWrap);
-  const rowsEl = $('.ps-rows', root), scrollEl = $('.ps-scroll', root), phEl = $('.ps-ph', root), hint = $('.ps-hint', root), tcIn = $('[data-a="tc"]', root), zoomIn = $('[data-a="zoom"]', root);
+  const rowsEl = $('.ps-rows', root), scrollEl = $('.ps-scroll', root), phEl = $('.ps-ph', root), tcIn = $('[data-a="tc"]', footEl), zoomIn = $('[data-a="zoom"]', footEl);
   const menu = document.createElement('div'); menu.className = 'tl-menu ps-menu'; menu.hidden = true; menu.setAttribute('role', 'menu'); document.body.append(menu);
   // the view switch lives in the old toolbar (always visible)
   const cuebar = $('.cuebar', dock), seg = document.createElement('div'); seg.className = 'seg ps-view'; seg.id = 'tlViewSeg'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Timeline view');
   seg.innerHTML = '<button data-v="layers" data-tip="Layers view|One row per layer, like Photoshop\'s Timeline: bars, twirl-down keyframes.|">Layers</button><button data-v="tracks" data-tip="Tracks view|The cue-sheet lanes (camera, look, logo...) with every key.|">Tracks</button>';
-  if (cuebar) cuebar.prepend(seg);
+  if (cuebar) { cuebar.prepend(seg, topEl); const last = [...cuebar.querySelectorAll(':scope > .inrow')].pop(); if (last) last.prepend(footEl); else cuebar.append(footEl); }
   function setView(v) { st.view = v === 'tracks' ? 'tracks' : 'layers'; try { localStorage.setItem('u2c.tlview', st.view); } catch (_) {} dock.dataset.view = st.view;
     for (const b of seg.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === st.view));
     if (st.view === 'tracks' && app.cuetl) app.cuetl.markDirty(); else { dirty = true; measure(); } }
@@ -113,7 +108,7 @@ export function createPsTimeline(app) {
   function keysOf(paths) { const m = new Map(); for (const p of paths) { const t = cues.sheet.tracks.find((q) => q.path === p); if (t) for (const k of t.keys) { const kb = tick(k.b).toFixed(4); if (!m.has(kb)) m.set(kb, { b: k.b, ids: [] }); m.get(kb).ids.push(k.id); } } return [...m.values()].sort((a, b) => a.b - b.b); }
   /** The main track: the camera visits as clips. */
   function mainClips() { const t = cues.sheet.tracks.find((q) => q.path === 'camera.shot'), K = t ? t.keys : [], tot = total(); const out = [];
-    K.forEach((k, i) => { const nx = K[i + 1], a = k.b, z = nx ? nx.b : tot; if (z - a > 1e-6) out.push({ a, z, kid: k.id, label: k.v === 'wide' ? 'Wide' : String(k.v), trans: k.trans, cut: k.transition === 'cut' }); });
+    K.forEach((k, i) => { const nx = K[i + 1], a = k.b, z = nx ? nx.b : tot; if (z - a > 1e-6) out.push({ a, z, kid: k.id, shot: k.v, label: k.v === 'wide' ? 'Wide' : String(k.v), trans: k.trans, cut: k.transition === 'cut' }); });
     if (K.length && K[0].b > 1e-6) out.unshift({ a: 0, z: K[0].b, kid: null, label: 'Intro', fixed: true }); if (!K.length) out.push({ a: 0, z: tot, kid: null, label: 'Wide', fixed: true }); return out; }
 
   // ---------------------------------------------------------------- snap
@@ -133,7 +128,13 @@ export function createPsTimeline(app) {
   function barHtml(row, s, cls = '') { const x = xOf(s.a), w = Math.max(3, (s.z - s.a) * st.ppb), on = selOn(row, s); if (x > laneW + 40 || x + w < -40) return '';
     const ends = s.fixed ? '' : '<i class="ps-e l"></i><i class="ps-e r"></i>';
     const tr_ = s.trans || (cues.sheet.meta.trans && cues.sheet.meta.trans[row.id]); const tm = tr_ && tr_ !== 'none' ? `<b class="ps-tm" title="${esc(tr_)}">${tr_ === 'zoom' ? '⤢' : '◢'}</b>` : '';
-    return `<div class="ps-bar ${row.gc || ''} ${cls}${on ? ' on' : ''}${s.fixed ? ' fixed' : ''}" data-row="${esc(row.id)}" data-a="${s.a}" data-z="${s.z}"${s.kid ? ` data-kid="${s.kid}"` : ''} style="left:${x.toFixed(1)}px;width:${w.toFixed(1)}px" role="button" tabindex="-1" aria-label="${esc(row.label)} clip, bar ${(s.a / 4 + 1).toFixed(2)} to ${(s.z / 4 + 1).toFixed(2)}">${ends}${tm}<span>${esc(cls ? s.label : row.label)}</span></div>`; }
+    // a layer's bar says what its header can't: its keyframes, and when the camera visits it
+    const mark = cls ? '' : marksOf(row, s);
+    return `<div class="ps-bar ${row.gc || ''} ${cls}${on ? ' on' : ''}${s.fixed ? ' fixed' : ''}" data-row="${esc(row.id)}" data-a="${s.a}" data-z="${s.z}"${s.kid ? ` data-kid="${s.kid}"` : ''} style="left:${x.toFixed(1)}px;width:${w.toFixed(1)}px" role="button" tabindex="-1" aria-label="${esc(row.label)} clip, bar ${(s.a / 4 + 1).toFixed(2)} to ${(s.z / 4 + 1).toFixed(2)}">${mark}${ends}${tm}<span${cls ? '' : ' class="sr-only"'}>${esc(cls ? s.label : row.label)}</span></div>`; }
+  function marksOf(row, s) { let h = '';
+    if (row.kind === 'win') for (const c of mainClips()) if (c.kid && String(c.shot).toLowerCase() === row.id.slice(4)) { const a = Math.max(c.a, s.a), z = Math.min(c.z, s.z); if (z > a) h += `<i class="ps-vis" style="left:${((a - s.a) * st.ppb).toFixed(1)}px;width:${((z - a) * st.ppb).toFixed(1)}px" title="The camera is here"></i>`; }
+    for (const k of keysOf(cues.sheet.tracks.filter((t) => t.path.startsWith(row.id + '.') && !t.path.endsWith('.visible')).map((t) => t.path))) if (k.b >= s.a && k.b <= s.z) h += `<i class="ps-mk" style="left:${((k.b - s.a) * st.ppb).toFixed(1)}px"></i>`;
+    return h; }
   function render() {
     buildRows(); const tot = total(), mc = mainClips(), wa = app.cuetl.state.loop;
     const lbl = st.ppb * 4 < 26 ? (st.ppb * 4 < 12 ? 8 : 4) : 1, b0 = Math.max(0, Math.floor(st.scroll)), b1 = Math.min(tot, Math.ceil(st.scroll + vis()));
@@ -158,12 +159,11 @@ export function createPsTimeline(app) {
   }
   function placePlayhead() { const b = app.cuetl.state.playhead, x = xOf(b); phEl.style.transform = `translateX(${(HEAD + x).toFixed(1)}px)`; phEl.style.display = x < -2 || x > laneW + 2 ? 'none' : ''; const rp = $('.ps-rph', rowsEl); if (rp) rp.style.left = x.toFixed(1) + 'px';
     if (st.guide != null && drag) { phEl.dataset.guide = ''; } }
-  function updateTop() { const T = (a) => $(`[data-a="${a}"]`, root); const m = TL().magnet !== false; T('magnet').setAttribute('aria-pressed', String(m)); T('center').setAttribute('aria-pressed', String(st.center));
-    const sel = validSel(); hint.textContent = sel ? selLabel() : 'Click a clip to edit it · drag its ends to trim · S splits at the playhead';
-    for (const b of root.querySelectorAll('.ps-top [data-a="del"],.ps-top [data-a="dup"],.ps-top [data-a="speed"]')) b.disabled = !sel; for (const b of root.querySelectorAll('[data-a="undo"]')) b.disabled = !cues.canUndo; for (const b of root.querySelectorAll('[data-a="redo"]')) b.disabled = !cues.canRedo; }
+  function updateTop() { const T = (a) => $(`[data-a="${a}"]`, topEl); T('center').setAttribute('aria-pressed', String(st.center));
+    const sel = validSel(); 
+    for (const b of topEl.querySelectorAll('[data-a="del"],[data-a="dup"],[data-a="speed"]')) b.disabled = !sel; }
   /** Drop a selection whose clip is gone (deleted, undone, reordered away). */
   function validSel() { const s0 = st.sel; if (!s0) return null; if (s0.kid && !findKey(s0.kid)) st.sel = null; else if (s0.rowId && s0.rowId !== 'main' && !rowsM.some((r) => r.id === s0.rowId)) st.sel = null; return st.sel; }
-  function selLabel() { const s = st.sel; if (!s) return ''; const r = s.rowId === 'main' ? { label: 'Main track' } : rowsM.find((q) => q.id === s.rowId); return `${r ? r.label : 'Clip'} · bar ${(s.a / 4 + 1).toFixed(2)}–${(s.z / 4 + 1).toFixed(2)}`; }
   // ---- canvases: filmstrip of the film in the main clips, the audio waveform
   function paintCanvases(force) {
     const css = getComputedStyle(document.documentElement), line = css.getPropertyValue('--line-2').trim() || '#444', acc = css.getPropertyValue('--accent').trim() || '#ddd', muted = css.getPropertyValue('--muted').trim() || '#999';
@@ -281,23 +281,19 @@ export function createPsTimeline(app) {
   document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !(menu._btn && menu._btn.contains(e.target))) closeMenu(); });
 
   // ---------------------------------------------------------------- buttons
-  root.addEventListener('click', (e) => {
+  const onClick = (e) => {
     const t = e.target, a = t.closest('[data-a]'), tw = t.closest('[data-tw]'), eye = t.closest('[data-eye]'), lk = t.closest('[data-lock]'), pick = t.closest('[data-pick]'), sw = t.closest('[data-sw]'), kf = t.closest('[data-kf]'), kp = t.closest('[data-kp]'), kn = t.closest('[data-kn]');
     if (tw) { const id = tw.dataset.tw; if (st.open.has(id)) st.open.delete(id); else st.open.add(id); dirty = true; return; }
     if (eye) { if (app.layers) app.layers.toggleEye(eye.dataset.eye); dirty = true; return; } if (lk) { if (app.layers) app.layers.toggleLock(lk.dataset.lock); dirty = true; return; }
     if (pick) { st.sel = null; st.focusRow = pick.dataset.pick; if (app.layers) app.layers.select(pick.dataset.pick); dirty = true; return; }
     if (sw) return stopwatch(sw.dataset.sw); if (kf) return kfToggle(kf.dataset.kf); if (kp) return void kfJump(kp.dataset.kp, -1); if (kn) return void kfJump(kn.dataset.kn, 1);
     if (!a || a.matches('input')) return; const act = a.dataset.a;
-    if (act === 'undo') cues.undo(); else if (act === 'redo') cues.redo();
-    else if (act === 'split') splitSel(); else if (act === 'del') delSel(); else if (act === 'dup') dupSel();
+    if (act === 'split') splitSel(); else if (act === 'del') delSel(); else if (act === 'dup') dupSel();
     else if (act === 'speed') openMenu(a, [[0.5, '0.5x  (twice as long)'], [2, '2x  (half as long)'], [4, '4x']], (v) => speedSel(+v), 'Speed');
     else if (act === 'trans') openMenu(a, TRANS, (v) => transSel(v), 'Transition on the selected clip');
-    else if (act === 'magnet') { const b = $('#magnetBtn'); if (b) b.click(); else app.store.set({ project: { timeline: { magnet: TL().magnet === false } } }); dirty = true; }
     else if (act === 'center') { st.center = !st.center; dirty = true; }
-    else if (act === 'first') seekBeat(0); else if (act === 'fprev') seekTime(-1 / FPS); else if (act === 'fnext') seekTime(1 / FPS);
-    else if (act === 'play') app.actions.togglePlay();
-    else if (act === 'mute') { st.muted = !st.muted; app.clock.setVolume(st.muted ? 0 : 0.9); a.setAttribute('aria-pressed', String(st.muted)); a.innerHTML = ic(st.muted ? I.mute : I.vol); }
-  });
+  };
+  for (const el of [root, topEl]) el.addEventListener('click', onClick);
   zoomIn.addEventListener('input', () => zoomVal(+zoomIn.value));
   tcIn.addEventListener('change', () => { const b = parseTc(tcIn.value); if (b != null) seekBeat(b); lastTc = ''; });
   tcIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { tcIn.blur(); } e.stopPropagation(); });
@@ -386,7 +382,6 @@ export function createPsTimeline(app) {
     const ph = app.cuetl.state.playhead; if (ph !== lastPh) { lastPh = ph; follow(); }
     const sel = app.cuetl.state.sel.size && app.cuetl.selected ? app.cuetl.selected().map(([, k]) => k.id).join() : ''; if (sel !== lastSel) { lastSel = sel; if (sel && (!st.sel || !sel.split(',').includes(st.sel.kid || ''))) { const k = app.cuetl.selected()[0]; if (k) { const r = k[0].path === 'camera.shot' ? { id: 'main' } : rowsM.find((q) => q.kid === k[1].id); if (r) st.sel = { rowId: r.id, a: k[1].b, z: k[1].b + (k[0].kind === 'clip' ? k[1].dur ?? 1 : 0), kid: k[1].id }; } } dirty = true; }
     if (app.layers) { const lm = app.layers.model().map(([, rows]) => rows.map((r) => r.id + r.on).join()).join(); if (lm !== lastLay) { lastLay = lm; dirty = true; } }
-    const pl = app.clock.playing; if (pl !== lastPlaying) { lastPlaying = pl; const b = $('.ps-play', root); b.innerHTML = ic(pl ? I.stop : I.play); b.setAttribute('aria-label', pl ? 'Stop' : 'Play'); }
     measure(); const s = [cues.version, st.ppb.toFixed(3), st.scroll.toFixed(3), laneW, [...st.open].join(), st.sel ? [st.sel.rowId, st.sel.a, st.sel.z, st.sel.kid].join() : '', app.cuetl.state.loop ? app.cuetl.state.loop.a + '/' + app.cuetl.state.loop.b : '', TL().magnet, TL().snap, total(), (st.open.size && !app.clock.playing ? app.cuetl.state.playhead.toFixed(4) : '')].join('|');
     if (dirty || s !== sig) { if (!drag || drag.kind !== 'reorder') { sig = s; dirty = false; render(); } } else { placePlayhead(); }
     thumbTick(); paintCanvases(false);
