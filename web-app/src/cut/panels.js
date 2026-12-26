@@ -1,12 +1,12 @@
 // Left: project bin and templates. Right: Properties (follows the selection) and Captions.
 // Also the program monitor's direct manipulation, the resizable panel edges and the tabs.
-import { ASPECTS } from './model.js';
+import { ASPECTS, uid } from './model.js';
 import { TEMPLATES, defaultSection } from './templates.js';
 import { groupWords, fromText, fromSrt, fromLrc, toSrt, spread } from './lyricsmodel.js';
 import { transcribe } from './lyrics.js';
 import { saveFile } from '../export/save.js';
 import { slug } from '../util/draw.js';
-import { timecode } from './timeline.js';
+import { timecode, openMenu } from './timeline.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -18,13 +18,15 @@ export function createPanels(app) {
 
   // ---- controls
   /** Adobe-style "hot text": drag sideways to change, click to type. */
-  function hot(label, value, { min = -1e9, max = 1e9, step = 1, digits = 0, unit = '', set }) {
+  function hot(label, value, { min = -1e9, max = 1e9, step = 1, digits = 0, unit = '', live = true, set }) {
     const row = h(`<div class="prop"><label>${label}</label><button class="hot" aria-label="${label}">${value.toFixed(digits)}${unit}</button></div>`), b = row.lastElementChild;
     const clamp = (v) => Math.max(min, Math.min(max, v));
     let d = null;
     b.addEventListener('pointerdown', (e) => { d = { x: e.clientX, v: value, moved: false }; b.setPointerCapture(e.pointerId); });
-    b.addEventListener('pointermove', (e) => { if (!d) return; const dx = e.clientX - d.x; if (!d.moved && Math.abs(dx) < 3) return; if (!d.moved) app.begin(); d.moved = true; value = clamp(d.v + Math.round(dx / 3) * step); b.textContent = value.toFixed(digits) + unit; set(value); app.draw(); });
-    b.addEventListener('pointerup', () => { if (!d) return; const moved = d.moved; d = null; if (moved) app.commit(); else type(); });
+    b.addEventListener('pointermove', (e) => { if (!d) return; const dx = e.clientX - d.x; if (!d.moved && Math.abs(dx) < 3) return; if (!d.moved) app.begin(); d.moved = true; value = clamp(d.v + Math.round(dx / 3) * step * (e.shiftKey ? 10 : 1)); b.textContent = value.toFixed(digits) + unit; if (live) { set(value); app.draw(); } });
+    const release = () => { if (!d) return false; const moved = d.moved; d = null; if (moved) { if (!live) set(value); app.commit(); } return !moved; };
+    b.addEventListener('pointerup', () => { if (release()) type(); });
+    b.addEventListener('pointercancel', release);
     b.addEventListener('keydown', (e) => { const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (e.key === 'Enter') { e.preventDefault(); type(); } else if (k) { e.preventDefault(); e.stopPropagation(); app.begin(); set(clamp(value + k * step)); app.commit(); } });
     function type() { const i = h(`<input class="field" value="${value.toFixed(digits)}">`); b.replaceWith(i); i.focus(); i.select(); const done = () => { const v = parseFloat(i.value); if (isFinite(v) && v !== value) { app.begin(); set(clamp(v)); app.commit(); } else app.changed(); }; i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); if (e.key === 'Escape') { i.value = value; i.blur(); } }); i.addEventListener('blur', done); }
     return row;
@@ -41,19 +43,33 @@ export function createPanels(app) {
   // ---- project bin
   function beatcard() {
     const box = $('#beatcard'), tr = S.track; box.innerHTML = '';
-    box.append(h(`<b>${esc(S.beat ? S.beat.name : 'Demo beat (synthesised)')}</b>`), h(`<div class="meta">${Math.round(tr.bpm * 10) / 10} BPM · ${esc(tr.key)} · ${timecode(tr.duration).slice(0, 5)} · ${tr.song.phrases.filter((q) => q.label === 'drop').length} drop(s)</div>`));
-    const cv = document.createElement('canvas'); cv.width = 320; cv.height = 26; const g = cv.getContext('2d'), P = tr.peaks, a = app.startSec() / tr.duration, b = (app.startSec() + app.dur()) / tr.duration;
-    for (let x = 0; x < 320; x++) { const c = Math.floor(x / 320 * P.cols), v = Math.max(P.max[c], -P.min[c]); g.fillStyle = x / 320 >= a && x / 320 < b ? '#4b9cf5' : '#555'; g.fillRect(x, 13 - v * 12, 1, v * 24); }
-    cv.title = 'Click to move the section'; cv.style.cursor = 'pointer';
-    cv.onclick = (e) => { const t = e.offsetX / cv.clientWidth * tr.duration; const next = tr.bars.findIndex((q) => q > t); setSection(next < 0 ? tr.bars.length - 1 : Math.max(0, next - 1), S.p.bars); };
-    box.append(cv, row(filePick('Replace beat', 'audio/*', (f) => app.setBeat(f)), button('÷2', () => app.setBpm(tr.bpm / 2)), button('×2', () => app.setBpm(tr.bpm * 2))));
+    box.append(h(`<b title="${esc(S.beat?.name || '')}">${esc(S.beat ? S.beat.name : 'Demo beat (synthesised)')}</b>`), h(`<div class="meta">${esc(tr.key)} · ${timecode(tr.duration).slice(0, 5)} · ${tr.song.phrases.filter((q) => q.label === 'drop').length} drop(s) · bars ${S.p.startBar + 1}–${S.p.startBar + S.p.bars}</div>`));
+    const cv = document.createElement('canvas'); cv.width = 320; cv.height = 26; const g = cv.getContext('2d'), P = tr.peaks;
+    const paint = (a, b) => { g.clearRect(0, 0, 320, 26); for (let x = 0; x < 320; x++) { const c = Math.floor(x / 320 * P.cols), v = Math.max(P.max[c], -P.min[c]); g.fillStyle = x / 320 >= a && x / 320 < b ? '#4b9cf5' : '#555'; g.fillRect(x, 13 - v * 12, 1, v * 24); } };
+    paint(app.startSec() / tr.duration, (app.startSec() + app.dur()) / tr.duration);
+    cv.title = 'Click to move the section, drag to choose its length'; cv.style.cursor = 'pointer';
+    const barAt = (e) => { const t = Math.max(0, Math.min(1, e.offsetX / cv.clientWidth)) * tr.duration, next = tr.bars.findIndex((q) => q > t); return next < 0 ? tr.bars.length - 1 : Math.max(0, next - 1); };
+    let pick = null;
+    cv.onpointerdown = (e) => { pick = { a: barAt(e), b: barAt(e), x: e.offsetX }; cv.setPointerCapture(e.pointerId); };
+    cv.onpointermove = (e) => { if (!pick || Math.abs(e.offsetX - pick.x) < 4) return; pick.drag = true; pick.b = barAt(e); paint(tr.bars[Math.min(pick.a, pick.b)] / tr.duration, (tr.bars[Math.max(pick.a, pick.b)] + tr.barDur) / tr.duration); };
+    cv.onpointerup = () => { if (!pick) return; const p = pick; pick = null; if (p.drag) setSection(Math.min(p.a, p.b), Math.abs(p.b - p.a) + 1); else setSection(p.a, S.p.bars); };
+    const bpm = hot('BPM', tr.bpm, { min: 40, max: 250, step: 0.5, digits: 1, live: false, set: (v) => app.setBpm(v) });
+    box.append(cv, row(bpm, button('÷2', () => app.setBpm(tr.bpm / 2)), button('×2', () => app.setBpm(tr.bpm * 2)), filePick('Replace beat', 'audio/*', (f) => app.setBeat(f))));
   }
-  function setSection(startBar, bars) {
+  /** `keep` leaves every cut at the same place in the song (in / out points); otherwise the edit travels with the section. */
+  function setSection(startBar, bars, keep = false) {
     const n = S.track.bars.length; bars = Math.max(1, Math.min(bars, n)); startBar = Math.max(0, Math.min(startBar, n - bars));
+    const shift = keep ? (startBar - S.p.startBar) * 4 : 0;
     app.begin(); S.p.startBar = startBar; S.p.bars = bars;
     if (!S.edited) S.p = app.templated(S.p.template);
-    else { const total = bars * 4; S.p.clips = S.p.clips.filter((c) => c.at < total).map((c) => ({ ...c, len: Math.min(c.len, total - c.at) })); S.p.texts = S.p.texts.filter((c) => c.at < total).map((c) => ({ ...c, len: Math.min(c.len, total - c.at) })); }
-    app.thumbsDirty = true; app.seek(Math.min(S.playhead, bars * 4 - 1)); app.commit(); app.timeline.fit();
+    else {
+      if (shift) for (const list of [S.p.clips, S.p.texts]) for (const c of list) {
+        const at = c.at - shift;
+        if (at < 0) { c.len += at; if (app.mediaById(c.src)?.kind === 'video') c.in -= at * app.spb() * c.speed; c.at = 0; } else c.at = at;
+      }
+      S.p.clips = S.p.clips.filter((c) => c.len > 0.1); S.p.texts = S.p.texts.filter((c) => c.len > 0.1); app.clampToSection(S.p);
+    }
+    app.thumbsDirty = true; app.seek(Math.min(S.playhead - shift, bars * 4 - 1)); app.commit(); app.timeline.fit();
   }
   app.setSection = setSection;
   let binKey = null;
@@ -62,10 +78,11 @@ export function createPanels(app) {
     const box = $('#bin'); box.innerHTML = '';
     if (!S.media.length) { const e = h('<div class="empty">Drop footage or photos here.<br>They are cut to the beat as soon as they land.<div style="margin-top:8px"><label class="btn small" for="pick">Choose files</label></div></div>'); box.append(e); return; }
     for (const m of S.media) {
-      const el = h(`<div class="asset" draggable="true" tabindex="0" title="${esc(m.name)}: drag to the timeline, or double-click to add at the playhead"><img src="${m.thumb}" alt=""><button class="x" aria-label="Remove ${esc(m.name)}">✕</button><span><b>${esc(m.name)}</b><i>${m.kind === 'video' ? timecode(m.dur).slice(0, 5) : 'photo'}</i></span></div>`);
+      const el = h(`<div class="asset" draggable="true" tabindex="0" title="${esc(m.name)}: drag to the timeline, or double-click to add at the playhead"><img src="${m.thumb}" alt="" draggable="false"><button class="x" aria-label="Remove ${esc(m.name)}">✕</button><span><b>${esc(m.name)}</b><i>${m.kind === 'video' ? timecode(m.dur).slice(0, 5) : 'photo'}</i></span></div>`);
       el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/u2c-media', m.id); e.dataTransfer.effectAllowed = 'copy'; });
       const add = () => app.timeline.addMedia(m.id, 'V1', Math.floor(S.playhead));
-      el.addEventListener('dblclick', add); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); if (e.key === 'Delete') app.removeMedia(m.id); });
+      el.addEventListener('dblclick', add); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } if (e.key === 'Delete') { e.preventDefault(); app.removeMedia(m.id); } });
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, [['Add at playhead', add, 'Enter'], ['Add on V2', () => app.timeline.addMedia(m.id, 'V2', Math.floor(S.playhead))], null, ['Remove from project', () => app.removeMedia(m.id), 'Del']]); });
       el.querySelector('.x').onclick = () => app.removeMedia(m.id);
       box.append(el);
     }
@@ -89,9 +106,9 @@ export function createPanels(app) {
   $('#shuffle').onclick = () => app.applyTemplate(S.p.template, S.p.seed + 1);
   $('#exportAll').onclick = () => {
     const dlg = $('#dlg');
-    dlg.innerHTML = `<h2>Export several templates</h2><p class="hint">Same footage, same section, one video each.</p>${TEMPLATES.filter((t) => t.look || S.media.length).map((t) => `<label><input type="checkbox" value="${t.id}"${!t.look ? ' checked' : ''}>${t.name}</label>`).join('')}<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" value="x">Cancel</button><button class="btn primary" id="go">Export</button></div>`;
+    dlg.innerHTML = `<h2>Export several templates</h2><p class="hint">Same footage, same section, one video each.</p><label><input type="checkbox" value="">The timeline as it is now</label>${TEMPLATES.filter((t) => t.look || S.media.length).map((t) => `<label><input type="checkbox" value="${t.id}"${!t.look ? ' checked' : ''}>${t.name}</label>`).join('')}<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" value="x">Cancel</button><button class="btn primary" id="go">Export</button></div>`;
     dlg.querySelector('[value=x]').onclick = () => dlg.close();
-    dlg.querySelector('#go').onclick = () => { const ids = [...dlg.querySelectorAll('input:checked')].map((i) => i.value); dlg.close(); if (ids.length) app.exportTemplates(ids); };
+    dlg.querySelector('#go').onclick = () => { const ids = [...dlg.querySelectorAll('input:checked')].map((i) => i.value || null); dlg.close(); if (ids.length) app.exportTemplates(ids); };
     dlg.showModal();
   };
 
@@ -114,14 +131,16 @@ export function createPanels(app) {
       hot('Position X', c.x * 100, { min: -100, max: 100, set: all((q, v) => (q.x = v / 100)) }),
       hot('Position Y', c.y * 100, { min: -100, max: 100, set: all((q, v) => (q.y = v / 100)) }),
       seg('Fit', c.fit, [['cover', 'Fill'], ['contain', 'Fit']], all((q, v) => (q.fit = v))),
-      seg('Layout', c.region, [['full', 'Full'], ['top', 'Top'], ['bottom', 'Bottom'], ['card', 'Card'], ['backdrop', 'Blur']], all((q, v) => (q.region = v))),
+      seg('Layout', c.region, [['full', 'Full'], ['top', 'Top'], ['bottom', 'Bottom'], ['upper', 'Upper'], ['card', 'Card'], ['backdrop', 'Blur']], all((q, v) => (q.region = v))),
       seg('Beat punch', c.punch, [[false, 'Off'], [true, 'On']], all((q, v) => (q.punch = v))),
       seg('Black & white', c.mono, [[false, 'Off'], [true, 'On']], all((q, v) => (q.mono = v))),
+      hot('Darken', (c.dim || 0) * 100, { min: 0, max: 100, unit: ' %', set: all((q, v) => (q.dim = v / 100)) }),
       row(button('Reset', () => app.edit(() => all((q) => Object.assign(q, { scale: 1, x: 0, y: 0, fit: 'cover' }))()))));
+    if (!m) motion.append(h('<p class="hint">A studio look, drawn full frame from the audio. Split, trim or move it like any clip.</p>'));
     box.append(motion);
     if (m && m.kind === 'video') {
       const time = section('Footage', `${timecode(m.dur).slice(0, 5)} long`);
-      time.append(hot('Starts at', c.in, { min: 0, max: m.dur, step: 0.1, digits: 2, unit: ' s', set: (v) => (c.in = v) }),
+      time.append(hot('Starts at', c.in, { min: 0, max: Math.max(c.in, m.dur - c.len * app.spb() * c.speed), step: 0.1, digits: 2, unit: ' s', set: (v) => (c.in = v) }),
         hot('Speed', c.speed * 100, { min: 25, max: 400, step: 5, unit: ' %', set: all((q, v) => (q.speed = v / 100)) }),
         hot('Sound', c.volume * 100, { min: 0, max: 200, step: 5, unit: ' %', set: all((q, v) => (q.volume = v / 100)) }),
         h('<p class="hint">Sound is off by default so the beat stays clean. Turn it up when someone talks.</p>'));
@@ -130,6 +149,12 @@ export function createPanels(app) {
     box.append(row(button('Delete', () => app.timeline.remove(false))));
   }
   function textProps(box, t) {
+    if (t.kind) { // the progress bar and the beat dots: they follow the grid, only their place and size are yours
+      const sec = section(t.kind === 'bar' ? 'Progress bar' : 'Beat dots', 'follows the beat');
+      sec.append(hot('Size', t.size, { min: 8, max: 120, set: (v) => (t.size = v) }), hot('Position Y', t.y * 100, { min: 0, max: 100, set: (v) => (t.y = v / 100) }));
+      box.append(sec, row(button('Delete', () => app.timeline.remove(false))));
+      return;
+    }
     const sec = section('Title', 'on screen text');
     const area = h(`<textarea class="field" rows="2" aria-label="Title text">${esc(t.text)}</textarea>`);
     area.addEventListener('focus', () => app.begin());
@@ -142,6 +167,7 @@ export function createPanels(app) {
       hot('Position Y', t.y * 100, { min: 0, max: 100, set: (v) => (t.y = v / 100) }),
       seg('Capitals', t.upper, [[true, 'On'], [false, 'Off']], (v) => (t.upper = v)),
       seg('Colour', t.color, [['#ffffff', 'White'], ['#ffe14d', 'Yellow'], ['#e8473f', 'Red'], ['#101010', 'Black']], (v) => (t.color = v)));
+    if (/\{(bar|bars|left|beat)\}/.test(t.text)) sec.append(h('<p class="hint">{bar}, {bars}, {left} and {beat} count along with the beat.</p>'));
     box.append(sec, row(button('Delete', () => app.timeline.remove(false))));
   }
   function sequenceProps(box) {
@@ -151,15 +177,15 @@ export function createPanels(app) {
     const len = seg('Length', p.bars, [2, 4, 8, 16, 32].filter((n) => n <= S.track.bars.length).map((n) => [n, `${n} bars`]), () => {});
     len.querySelectorAll('button').forEach((b) => (b.onclick = () => setSection(p.startBar, parseInt(b.textContent, 10))));
     s.append(len,
-      hot('First bar', p.startBar + 1, { min: 1, max: S.track.bars.length, set: (v) => (S.p.startBar = Math.round(v) - 1) }),
-      row(button('Jump to the drop', () => { const d = defaultSection(S.track, app.dur()); setSection(d.startBar, p.bars); }), button('Add title', () => { app.edit((q) => { const t = { id: 't' + Date.now().toString(36), at: Math.floor(S.playhead), len: Math.min(8, app.total() - Math.floor(S.playhead)), text: 'your text', style: 'box', x: 0.5, y: 0.22, size: 64, upper: true, color: '#ffffff' }; q.texts.push(t); S.sel.clear(); S.sel.add(t.id); }); })));
+      hot('First bar', p.startBar + 1, { min: 1, max: S.track.bars.length - p.bars + 1, live: false, set: (v) => setSection(Math.round(v) - 1, S.p.bars) }),
+      row(button('Jump to the drop', () => { const d = defaultSection(S.track, app.dur()); setSection(d.startBar, p.bars); }), button('Add title', () => app.addTitle())));
     const c = section('Colour', 'whole sequence');
     for (const [k, label] of [['bright', 'Exposure'], ['contrast', 'Contrast'], ['sat', 'Saturation']]) c.append(hot(label, p.grade[k] * 100, { min: 0, max: 200, unit: ' %', set: (v) => (S.p.grade[k] = v / 100) }));
     box.append(s, c, h('<p class="hint">Select a clip or a title to edit it. Drag it in the picture to move it, scroll to zoom.</p>'));
   }
 
   // ---- captions
-  let busy = '', tap = null, pasted = '', model = 'onnx-community/whisper-base_timestamped', language = '', capSource = 'beat';
+  let busy = '', tap = null, pasted = '', model = 'onnx-community/whisper-base_timestamped', language = 'en', capSource = 'beat';
   const setCaptions = (lines) => app.edit((p) => { p.captions = lines; p.capStyle.on = true; });
   async function runTranscribe() {
     const sel = S.p.clips.find((c) => S.sel.has(c.id)), m = sel && app.mediaById(sel.src);
@@ -181,6 +207,16 @@ export function createPanels(app) {
     if (capSource === 'clip') app.edit(() => { if (!sel.volume) sel.volume = 1; });
     setCaptions(groupWords(mapped, S.p.capStyle.words));
   }
+  // A timed lyric file is read in song time; one that starts at 00:00 for this clip only (what Export .srt writes) is moved to the section.
+  async function importLyrics(f) {
+    const t = await f.text(), lines = /\.lrc$/i.test(f.name) ? fromLrc(t) : fromSrt(t);
+    if (!lines.length) throw new Error(`No timed lines in ${f.name}.`);
+    const from = app.startSec(), to = from + app.dur();
+    const relative = !lines.some((l) => l.e > from && l.s < to) && lines.every((l) => l.e <= app.dur() + 1);
+    if (relative) for (const l of lines) { l.s += from; l.e += from; for (const w of l.words) { w.s += from; w.e += from; } }
+    setCaptions(lines); showTab('right', 'captions');
+    app.status(`${lines.length} caption lines from ${f.name}${relative ? ', placed from the start of the section' : ''}.`);
+  }
   function captions() {
     const box = $('#captions'); if (box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
     const top = box.scrollTop, p = S.p, cs = p.capStyle; box.innerHTML = '';
@@ -189,8 +225,8 @@ export function createPanels(app) {
     const sel = (value, opts, set, label) => { const s = h(`<div class="prop"><label>${label}</label><select aria-label="${label}">${opts.map(([v, n]) => `<option value="${v}"${v === value ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`); s.lastElementChild.onchange = (e) => set(e.target.value); return s; };
     auto.append(sel(capSource, [['beat', 'The beat / song file'], ['vocal', 'A vocal file'], ['clip', 'The selected clip']], (v) => { capSource = v; document.activeElement.blur(); captions(); }, 'Listen to'));
     if (capSource === 'vocal') auto.append(row(filePick(S.vocal ? 'Replace vocal' : 'Add vocal file', 'audio/*', (f) => app.setVocal(f)), h(`<span class="hint">${esc(S.vocal?.name || '')}</span>`)));
-    if (capSource === 'vocal' && S.vocal) auto.append(hot('Vocal starts', S.vocal.offset, { step: 0.05, digits: 2, unit: ' s', set: (v) => { S.vocal.offset = v; app.persistFiles(); } }));
-    auto.append(sel(language, [['', 'Detect'], ['en', 'English'], ['fr', 'French']], (v) => (language = v), 'Language'),
+    if (capSource === 'vocal' && S.vocal) auto.append(row(button('Remove vocal', () => app.removeVocal())), hot('Vocal starts', S.vocal.offset, { step: 0.05, digits: 2, unit: ' s', set: (v) => { S.vocal.offset = v; app.persistFiles(); } }));
+    auto.append(sel(language, [['en', 'English'], ['fr', 'French'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['de', 'German'], ['it', 'Italian'], ['nl', 'Dutch'], ['ar', 'Arabic']], (v) => (language = v), 'Language'),
       sel(model, [['onnx-community/whisper-base_timestamped', 'Fast'], ['onnx-community/whisper-small_timestamped', 'Better, bigger download']], (v) => (model = v), 'Accuracy'));
     const go = button(busy ? 'Working…' : 'Transcribe', async () => { busy = 'Preparing…'; document.activeElement.blur(); captions(); try { await runTranscribe(); app.status('Captions are on the timeline. Fix any words below.'); } catch (e) { app.status('Transcription: ' + e.message); app.lastError = e.message; } busy = ''; captions(); }, 'primary');
     go.disabled = !!busy; auto.append(row(go), h(`<p class="hint" id="capBusy" role="status">${esc(busy)}</p>`));
@@ -201,8 +237,8 @@ export function createPanels(app) {
     own.append(area, row(
       button('Place on bars', () => { if (pasted.trim()) { document.activeElement.blur(); setCaptions(fromText(pasted, app.startSec() + Math.floor(S.playhead / 4) * 4 * app.spb(), app.spb())); } }),
       button(tap ? `Tap line ${tap.i + 1} of ${tap.lines.length}` : 'Tap to time', () => tapLine(), tap ? 'primary' : ''),
-      filePick('Import .srt / .lrc', '.srt,.lrc,.vtt,.txt', async (f) => { const t = await f.text(), lines = /\.lrc$/i.test(f.name) ? fromLrc(t) : fromSrt(t); if (!lines.length) throw new Error('No timed lines in that file.'); setCaptions(lines); })));
-    if (tap) own.append(h('<p class="hint">Press the button (or Enter) when each line starts.</p>'));
+      filePick('Import .srt / .lrc', '.srt,.lrc,.vtt', importLyrics)));
+    if (tap) own.append(h('<p class="hint">Press the button (or Enter) when each line starts. Esc cancels.</p>'), h(`<p class="hint">Next: ${esc(tap.lines[tap.i])}</p>`));
 
     const style = section('Caption style');
     style.append(seg('Show', cs.on, [[true, 'On'], [false, 'Off']], (v) => (S.p.capStyle.on = v)),
@@ -218,12 +254,18 @@ export function createPanels(app) {
       const r = h(`<div class="capline" data-line="${l.id}"><button title="Go to this line">${timecode(Math.max(0, l.s + cs.offset - app.startSec())).slice(0, 5)}</button><input class="field" value="${esc(l.words.map((w) => w.w).join(' '))}" aria-label="Caption line"><button aria-label="Delete line">✕</button></div>`);
       const [go2, input, del] = r.children;
       go2.onclick = () => app.seek((l.s + cs.offset - app.startSec()) / app.spb() + 0.01);
-      input.onchange = () => { app.edit(() => { const n = input.value.trim().split(/\s+/); l.words = n.length === l.words.length ? l.words.map((w, i) => ({ ...w, w: n[i] })) : spread(input.value, l.s, l.e); if (!l.words.length) S.p.captions = S.p.captions.filter((q) => q !== l); }); };
+      input.onkeydown = (e) => { if (e.key === 'Enter' && !tap) input.blur(); };
+      input.onchange = () => { app.edit(() => { const n = input.value.trim().split(/\s+/).filter(Boolean); l.words = n.length === l.words.length ? l.words.map((w, i) => ({ ...w, w: n[i] })) : spread(input.value, l.s, l.e); if (!l.words.length) S.p.captions = S.p.captions.filter((q) => q !== l); }); };
       del.onclick = () => app.edit((q) => { q.captions = q.captions.filter((x) => x.id !== l.id); });
       list.append(r);
     }
-    if (p.captions.length) list.append(row(button('Export .srt', () => saveFile(new Blob([toSrt(p.captions, cs.offset - app.startSec())], { type: 'text/plain' }), slug(p.title) + '.srt')), button('Clear all', () => setCaptions([]))));
+    if (p.captions.length) list.append(row(button('Export .srt', () => saveFile(new Blob([toSrt(p.captions, cs.offset - app.startSec(), app.dur())], { type: 'text/plain' }), slug(p.title) + '.srt')), button('Clear all', () => setCaptions([]))));
     else list.append(h('<p class="hint">No captions yet.</p>'));
+    list.append(row(button('Add line at playhead', () => {
+      const s = app.startSec() + S.playhead * app.spb() - cs.offset, words = spread('new line', s, s + 2 * app.spb()), id = uid('k');
+      setCaptions([...S.p.captions, { id, s, e: words[words.length - 1].e, words }].sort((a, b) => a.s - b.s));
+      const i = box.querySelector(`[data-line="${id}"] input`); if (i) { i.focus(); i.select(); }
+    })));
     box.append(auto, own, style, list);
     box.scrollTop = top;
   }
@@ -232,14 +274,19 @@ export function createPanels(app) {
       const lines = pasted.split(/\n+/).map((l) => l.trim()).filter(Boolean);
       if (!lines.length) return app.status('Paste your lyrics first, one line each.');
       tap = { lines, i: 0, at: [] }; app.seek(0); if (!app.clock.playing) app.toggle();
-    } else { tap.at.push(app.startSec() + app.clock.time()); tap.i++; }
+      app.status('Listen, then press Enter as each line starts.');
+    } else { if (!app.clock.playing) return; tap.at.push(app.startSec() + app.clock.time()); tap.i++; }
     if (tap.i >= tap.lines.length) {
       const bar = 4 * app.spb(), t = tap; tap = null; if (app.clock.playing) app.toggle();
-      setCaptions(t.lines.map((l, i) => { const s = t.at[i], e = i + 1 < t.at.length ? Math.max(s + 0.3, t.at[i + 1] - 0.02) : s + bar; const words = spread(l, s, Math.min(e, s + bar * 2)); return { id: 'k' + i + Date.now().toString(36), s, e: words[words.length - 1].e, words }; }));
+      setCaptions(t.lines.map((l, i) => { const s = t.at[i], e = i + 1 < t.at.length ? Math.max(s + 0.3, t.at[i + 1] - 0.02) : s + bar; const words = spread(l, s, Math.min(e, s + bar * 2)); return { id: uid('k'), s, e: words[words.length - 1].e, words }; }));
     }
     document.activeElement?.blur(); captions();
   }
-  addEventListener('keydown', (e) => { if (tap && e.key === 'Enter') { e.preventDefault(); tapLine(); } }, true);
+  addEventListener('keydown', (e) => {
+    if (!tap) return;
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); tapLine(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); tap = null; if (app.clock.playing) app.toggle(); captions(); app.status('Tap to time cancelled.'); }
+  }, true);
 
   // ---- program monitor: drag to move, scroll to zoom
   const view = $('#view');
@@ -250,12 +297,15 @@ export function createPanels(app) {
     S.sel.clear(); if (!hit) return app.changed();
     app.begin();
     const obj = hit.kind === 'clip' ? S.p.clips.find((c) => c.id === hit.id) : hit.kind === 'text' ? S.p.texts.find((t) => t.id === hit.id) : S.p.capStyle;
-    if (hit.kind !== 'caption') S.sel.add(hit.id); else showTab('right', 'captions');
+    if (hit.kind !== 'caption') { S.sel.add(hit.id); showTab('right', 'props'); } else showTab('right', 'captions');
+    if (hit.kind === 'clip' && String(obj.src).startsWith('look:')) { app.commit(); return; } // a look is drawn full frame
     md = { kind: hit.kind, obj, x, y, ox: obj.x, oy: obj.y, box: hit.box };
     view.setPointerCapture(e.pointerId); app.panels.render(); app.timeline.render(); app.draw();
   });
   view.addEventListener('pointermove', (e) => {
-    if (!md) return; const [x, y] = at(e), dx = x - md.x, dy = y - md.y;
+    const [x, y] = at(e);
+    if (!md) { view.style.cursor = S.hits.some((q) => x * view.width >= q.box[0] && x * view.width <= q.box[0] + q.box[2] && y * view.height >= q.box[1] && y * view.height <= q.box[1] + q.box[3] && !String(S.p.clips.find((c) => c.id === q.id)?.src).startsWith('look:')) ? 'move' : 'default'; return; }
+    const dx = x - md.x, dy = y - md.y;
     if (md.kind === 'clip') { md.obj.x = md.ox + dx * view.width / md.box[2]; md.obj.y = md.oy + dy * view.height / md.box[3]; if (Math.abs(md.obj.x) < 0.02) md.obj.x = 0; if (Math.abs(md.obj.y) < 0.02) md.obj.y = 0; }
     else if (md.kind === 'text') { md.obj.x = Math.abs(md.ox + dx - 0.5) < 0.015 ? 0.5 : md.ox + dx; md.obj.y = md.oy + dy; }
     else md.obj.y = Math.max(0.1, Math.min(0.9, md.oy + dy));
@@ -264,7 +314,7 @@ export function createPanels(app) {
   const up = () => { if (md) { md = null; app.commit(); } };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
   let wheelT = 0;
-  view.addEventListener('wheel', (e) => { const c = S.p.clips.find((q) => S.sel.has(q.id)); if (!c) return; e.preventDefault(); app.begin(); c.scale = Math.max(0.2, Math.min(5, c.scale * (e.deltaY < 0 ? 1.04 : 0.96))); app.draw(); clearTimeout(wheelT); wheelT = setTimeout(app.commit, 300); }, { passive: false });
+  view.addEventListener('wheel', (e) => { const c = S.p.clips.find((q) => S.sel.has(q.id)); if (!c || String(c.src).startsWith('look:')) return; e.preventDefault(); app.begin(); c.scale = Math.max(0.2, Math.min(5, c.scale * (e.deltaY < 0 ? 1.04 : 0.96))); app.draw(); clearTimeout(wheelT); wheelT = setTimeout(app.commit, 300); }, { passive: false });
   $('#safeBtn').onclick = (e) => { const on = $('#safe').hidden; $('#safe').hidden = !on; e.currentTarget.setAttribute('aria-pressed', on); };
 
   // ---- tabs and resizable edges
@@ -279,7 +329,7 @@ export function createPanels(app) {
   for (const [k, v] of Object.entries(sizes)) rootStyle.setProperty('--' + k, v + 'px');
   document.querySelectorAll('[data-split]').forEach((s) => s.addEventListener('pointerdown', (e) => {
     const which = s.dataset.split; s.setPointerCapture(e.pointerId);
-    const move = (ev) => { const v = which === 'left' ? ev.clientX : which === 'right' ? innerWidth - ev.clientX : innerHeight - ev.clientY; sizes[which] = Math.round(Math.max(200, Math.min(which === 'bottom' ? innerHeight - 260 : 520, v))); rootStyle.setProperty('--' + which, sizes[which] + 'px'); };
+    const move = (ev) => { const v = which === 'left' ? ev.clientX : which === 'right' ? innerWidth - ev.clientX : innerHeight - ev.clientY; sizes[which] = Math.round(Math.max(200, Math.min(which === 'bottom' ? innerHeight - 260 : Math.min(520, innerWidth * 0.34), v))); rootStyle.setProperty('--' + which, sizes[which] + 'px'); };
     const stop = () => { s.removeEventListener('pointermove', move); s.removeEventListener('pointerup', stop); try { localStorage.setItem('u2c.cut.sizes', JSON.stringify(sizes)); } catch {} };
     s.addEventListener('pointermove', move); s.addEventListener('pointerup', stop);
   }));
@@ -287,5 +337,5 @@ export function createPanels(app) {
   function render() { if (!S.track) return; beatcard(); bin(); templates(); props(); captions(); $('#snapStep').value = String(S.p.snap); }
   let lastLine = null;
   function tick() { const t = app.startSec() + S.playhead * app.spb() - S.p.capStyle.offset, l = S.p.captions.find((q) => t >= q.s && t < q.e)?.id || null; if (l !== lastLine) { lastLine = l; document.querySelectorAll('.capline').forEach((r) => r.classList.toggle('on', r.dataset.line === l)); } }
-  return { render, tick, showTab };
+  return { render, tick, showTab, importLyrics };
 }

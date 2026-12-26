@@ -1,6 +1,6 @@
 /** Transcribe an AudioBuffer (or a [from, to] slice of it). Word times come back in the buffer's own seconds. */
 let worker = null;
-export async function transcribe(buffer, { from = 0, to = buffer.duration, model = 'onnx-community/whisper-base_timestamped', language = null, onStatus = () => {} } = {}) {
+export async function transcribe(buffer, { from = 0, to = buffer.duration, model = 'onnx-community/whisper-base_timestamped', language = 'en', onStatus = () => {} } = {}) {
   const dur = Math.max(0.5, Math.min(to, buffer.duration) - from), oc = new OfflineAudioContext(1, Math.round(dur * 16000), 16000);
   const src = oc.createBufferSource(); src.buffer = buffer; src.connect(oc.destination); src.start(0, from, dur);
   const audio = (await oc.startRendering()).getChannelData(0).slice();

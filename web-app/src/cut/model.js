@@ -35,18 +35,18 @@ export const activeAt = (items, b) => items.filter((c) => b >= c.at - 1e-6 && b 
 export function splitClip(list, id, b, spb) {
   const c = list.find((q) => q.id === id);
   if (!c || b <= c.at + MIN_LEN / 2 || b >= c.at + c.len - MIN_LEN / 2) return null;
-  const right = { ...c, id: uid(), at: b, len: c.at + c.len - b };
+  const right = { ...c, id: uid(id[0]), at: b, len: c.at + c.len - b };
   if (c.in != null) right.in = c.in + (b - c.at) * spb * (c.speed || 1);
   c.len = b - c.at;
   list.splice(list.indexOf(c) + 1, 0, right);
   return right;
 }
 /** Trim an edge to beat b. 'l' moves the in point with it. */
-export function trimClip(c, edge, b, spb, total) {
+export function trimClip(c, edge, b, spb, total, hasSource = c.in != null) {
   if (edge === 'r') { c.len = Math.max(MIN_LEN, Math.min(total, b) - c.at); return c; }
   const end = c.at + c.len;
   let at = Math.max(0, Math.min(b, end - MIN_LEN));
-  if (c.in != null) { // cannot pull the head earlier than the start of the source
+  if (hasSource) { // cannot pull the head earlier than the start of the source
     const minAt = c.at - c.in / (spb * (c.speed || 1));
     at = Math.max(at, minAt);
     c.in = Math.max(0, c.in + (at - c.at) * spb * (c.speed || 1));

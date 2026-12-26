@@ -18,7 +18,9 @@ import { createPanels } from './panels.js';
 const $ = (s) => document.querySelector(s);
 const FPS = 30, db = kv('u2c-cut');
 const clock = createClock();
-const S = { p: M.newProject(), track: null, buffer: null, beat: null, vocal: null, media: [], sel: new Set(), tool: 'v', zoom: 28, snapOn: true, playhead: 0, edited: false, hits: [] };
+const S = { p: M.newProject(), track: null, buffer: null, beat: null, vocal: null, media: [], sel: new Set(), tool: 'v', zoom: 28, snapOn: true, playhead: 0, hits: [], base: null };
+// "edited" lives in the project, so undo and reload bring it back with the timeline it describes
+Object.defineProperty(S, 'edited', { get: () => !!S.p.edited, set: (v) => { S.p.edited = v; } });
 const app = { S, M, clock, TEMPLATES };
 window.u2cCut = app;
 const status = (t) => { $('#status').textContent = t; };
@@ -34,15 +36,37 @@ app.mediaById = (id) => S.media.find((m) => m.id === id);
 let past = [], future = [], pending = null;
 app.begin = () => { if (pending == null) pending = JSON.stringify(S.p); };
 app.commit = () => { if (pending != null && pending !== JSON.stringify(S.p)) { past.push(pending); if (past.length > 200) past.shift(); future = []; S.edited = true; } pending = null; app.changed(); };
+app.canUndo = () => past.length > 0;
 app.edit = (fn) => { app.begin(); fn(S.p); app.commit(); };
-app.undo = () => { if (!past.length) return; future.push(JSON.stringify(S.p)); S.p = JSON.parse(past.pop()); S.sel.clear(); app.changed(); };
-app.redo = () => { if (!future.length) return; past.push(JSON.stringify(S.p)); S.p = JSON.parse(future.pop()); S.sel.clear(); app.changed(); };
+// undo keeps the selection (ids that no longer exist simply match nothing), so the properties stay on what you were editing
+app.undo = () => { if (!past.length) return; future.push(JSON.stringify(S.p)); S.p = JSON.parse(past.pop()); pending = null; app.changed(); };
+app.redo = () => { if (!future.length) return; past.push(JSON.stringify(S.p)); S.p = JSON.parse(future.pop()); pending = null; app.changed(); };
 
 let saveT = 0;
-const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => { db.put('project', { p: S.p, edited: S.edited }); }, 400); };
-const persistFiles = () => db.put('files', { media: S.media.map(({ url, ...m }) => m), beat: S.beat, vocal: S.vocal && { blob: S.vocal.blob, name: S.vocal.name, offset: S.vocal.offset, volume: S.vocal.volume } });
+const save = () => { clearTimeout(saveT); saveT = 0; db.put('project', { p: S.p }); };
+const persist = () => { clearTimeout(saveT); saveT = setTimeout(save, 250); };
+addEventListener('pagehide', () => { if (saveT) save(); });
+const persistFiles = () => db.put('files', { media: S.media.map(({ url, ...m }) => m), beat: S.beat, vocal: S.vocal && { blob: S.vocal.blob, name: S.vocal.name, offset: S.vocal.offset, volume: S.vocal.volume } })
+  .then((ok) => { if (!ok) status('This browser could not store the files. They will be gone after a reload.'); });
 app.persistFiles = persistFiles;
-app.changed = () => { persist(); timeline.render(); panels.render(); draw(); refreshAudio(); $('#title').value === S.p.title || document.activeElement === $('#title') || ($('#title').value = S.p.title); };
+app.changed = () => { syncProject(); persist(); timeline.render(); panels.render(); draw(); refreshAudio(); $('#title').value === S.p.title || document.activeElement === $('#title') || ($('#title').value = S.p.title); };
+
+// ---- what has to follow the project after any change (and after undo)
+const trash = new Map(); // media removed from the bin, kept until reload so undo can bring it back
+function syncProject() {
+  if (!S.base) return;
+  if ((S.p.bpm || S.base.bpm) !== S.track.bpm) { S.track = S.p.bpm ? regrid(S.base, S.p.bpm, S.base.t0) : S.base; app.thumbsDirty = true; }
+  const n = S.track.bars.length; S.p.bars = Math.max(1, Math.min(S.p.bars, n)); S.p.startBar = Math.max(0, Math.min(S.p.startBar, n - S.p.bars));
+  let back = false;
+  for (const c of S.p.clips) if (trash.has(c.src)) { const m = trash.get(c.src); trash.delete(c.src); m.url = URL.createObjectURL(m.blob); S.media.push(m); back = true; }
+  if (back) persistFiles();
+  if (S.playhead > app.total() - 1e-3) app.seek(app.total());
+}
+/** Cut everything that hangs over the end of the section. */
+app.clampToSection = (p) => {
+  const total = M.totalBeats(p), fit = (list) => list.filter((c) => c.at < total - 1e-6).map((c) => ({ ...c, len: Math.min(c.len, total - c.at) }));
+  p.clips = fit(p.clips); p.texts = fit(p.texts);
+};
 
 // ---- templates
 app.ctxFor = (p) => ({ total: M.totalBeats(p), drop: dropBeat(S.track, p.startBar, p.bars), spb: spb(), bpm: S.track.bpm, key: p.key || S.track.key, title: p.title, sources: S.media });
@@ -60,9 +84,11 @@ app.applyTemplate = (id, seed = S.p.seed) => {
 // ---- media
 app.importFiles = async (files) => {
   let added = 0;
+  app.lastError = null;
   for (const f of files) {
     const kind = kindOf(f);
     try {
+      if (/\.(srt|lrc|vtt)$/i.test(f.name)) { await panels.importLyrics(f); continue; }
       if (kind === 'audio') await app.setBeat(f);
       else if (kind) { status(`Reading ${f.name}…`); const item = await importMedia(f, (x) => status(`Reading ${f.name}… ${Math.round(x * 100)}%`)); S.media.push(item); added++; panels.render(); }
       else status(`${f.name}: not a video, photo or song`);
@@ -74,38 +100,55 @@ app.importFiles = async (files) => {
     const onlyLook = S.p.clips.every((c) => String(c.src).startsWith('look:'));
     if (!S.p.clips.length || !S.edited || onlyLook) app.applyTemplate(S.p.template.startsWith('look-') ? 'cookup' : S.p.template);
     else app.changed();
-    status(`${added} file${added > 1 ? 's' : ''} in the project. Pick a template, or edit the timeline.`);
+    status(app.lastError || `${added} file${added > 1 ? 's' : ''} in the project. Pick a template, or edit the timeline.`);
   }
 };
 app.removeMedia = (id) => {
   const m = app.mediaById(id); if (!m) return;
   S.media = S.media.filter((q) => q !== m); for (const [k, el] of pool) if (k.startsWith(id + '|')) { el.pause?.(); pool.delete(k); }
-  URL.revokeObjectURL(m.url); persistFiles(); app.edit((p) => { p.clips = p.clips.filter((c) => c.src !== id); });
+  images.delete(id); URL.revokeObjectURL(m.url); trash.set(id, m); persistFiles(); app.edit((p) => { p.clips = p.clips.filter((c) => c.src !== id); });
+  status(`Removed ${m.name} and its clips. Undo brings them back.`);
 };
 
 // ---- the beat
 app.setBeat = async (file, restore = false) => {
   status(`Analysing ${file.name || 'the beat'}…`);
   const buffer = await decodeFile(file, clock.ctx), meta = metaFromFilename(file.name || 'beat.wav');
-  clock.pause(); S.buffer = buffer; S.beat = file;
-  S.track = await analyzeBuffer(buffer, meta, {});
-  if (!restore) {
-    Object.assign(S.p, defaultSection(S.track), { title: meta.title, key: '' });
+  const track = await analyzeBuffer(buffer, meta, {});
+  if (clock.playing) app.toggle();
+  S.buffer = buffer; S.beat = file; S.base = S.track = track; beatRev++; app.thumbsDirty = true;
+  if (restore) syncProject();
+  else {
+    const old = S.p.title;
+    app.begin();
+    Object.assign(S.p, defaultSection(S.track), { title: meta.title, key: '', bpm: null });
+    for (const t of S.p.texts) if (t.text === old) t.text = meta.title;
+    app.clampToSection(S.p);
     persistFiles();
-    if (!S.edited) app.applyTemplate(S.p.template); else app.changed();
+    if (!S.edited) { pending = null; app.applyTemplate(S.p.template); } else app.commit();
   }
-  looks.stale = true; app.thumbsDirty = true;
   status(`${meta.title} · ${Math.round(S.track.bpm * 10) / 10} BPM · ${S.track.key}`);
 };
-app.demoBeat = async () => {
-  S.buffer = await synthDemo(); S.beat = null; S.track = await analyzeBuffer(S.buffer, { name: 'demo beat', title: 'Night Shift', bpm: null }, {});
-  Object.assign(S.p, defaultSection(S.track), { title: 'Night Shift' });
+app.demoBeat = async (restore) => {
+  S.buffer = await synthDemo(); S.beat = null; S.base = S.track = await analyzeBuffer(S.buffer, { name: 'demo beat', title: 'Night Shift', bpm: null }, {});
+  if (!restore) Object.assign(S.p, defaultSection(S.track), { title: 'Night Shift' });
+  syncProject();
 };
-app.setBpm = (bpm) => { if (bpm >= 40 && bpm <= 250) { S.track = regrid(S.track, bpm, S.track.t0); app.thumbsDirty = true; app.changed(); status(`${Math.round(bpm * 10) / 10} BPM. Cuts stay on the grid.`); } };
+app.setBpm = (bpm) => {
+  if (!(bpm >= 40 && bpm <= 250)) return status('BPM must be between 40 and 250.');
+  const from = app.startSec();
+  app.edit((p) => {
+    p.bpm = Math.abs(bpm - S.base.bpm) < 0.001 ? null : bpm;
+    const next = p.bpm ? regrid(S.base, p.bpm, S.base.t0) : S.base; // same place in the song, new grid
+    p.startBar = next.bars.reduce((best, t, i) => (Math.abs(t - from) < Math.abs(next.bars[best] - from) ? i : best), 0);
+  });
+  status(`${Math.round(bpm * 10) / 10} BPM. Cuts stay on the grid.`);
+};
 app.setVocal = async (file) => {
   const buffer = await decodeFile(file, clock.ctx);
-  S.vocal = { buffer, blob: file, name: file.name, offset: 0, volume: 1 }; persistFiles(); app.changed(); status(`Vocal track: ${file.name}`);
+  S.vocal = { buffer, blob: file, name: file.name, offset: 0, volume: 1 }; vocalRev++; persistFiles(); app.changed(); status(`Vocal track: ${file.name}`);
 };
+app.removeVocal = () => { S.vocal = null; vocalRev++; persistFiles(); app.changed(); };
 
 // ---- audio: one mix (beat + vocal + footage sound) that both the preview and the export play
 const clipAudio = new Map();
@@ -114,28 +157,36 @@ async function footageAudio(m) {
   return clipAudio.get(m.id);
 }
 app.footageAudio = footageAudio;
-let mixKey = '', mix = null, mixJob = 0;
-const audioKey = () => S.track && [S.beat?.name, S.p.startBar, S.p.bars, S.track.bpm, S.vocal?.name, S.vocal?.offset, S.vocal?.volume, ...S.p.clips.filter((c) => c.volume > 0).map((c) => [c.src, c.at, c.len, c.in, c.volume, c.speed].join())].join('|');
+let mixKey = '', mix = null, mixing = null, beatRev = 0, vocalRev = 0;
+const audioKey = () => S.track && JSON.stringify([beatRev, vocalRev, S.p.startBar, S.p.bars, S.track.bpm, S.vocal?.offset, S.vocal?.volume, S.p.mute, S.p.clips.filter((c) => c.volume > 0).map((c) => [c.src, c.at, c.len, c.in, c.volume, c.speed])]);
 async function buildMix() {
-  const sr = 48000, dur = app.dur(), start = app.startSec(), oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
-  const play = (buffer, when, offset, length, volume = 1, rate = 1) => {
-    if (when >= dur || length <= 0 || offset >= buffer.duration) return;
-    const n = oc.createBufferSource(), g = oc.createGain(); n.buffer = buffer; n.playbackRate.value = rate; g.gain.value = volume; n.connect(g); g.connect(oc.destination); n.start(when, Math.max(0, offset), length);
+  const sr = 48000, dur = app.dur(), start = app.startSec(), mute = S.p.mute || {}, oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
+  const play = (buffer, when, offset, length, volume = 1, rate = 1, loop = false) => {
+    if (when >= dur || length <= 0 || (!loop && offset >= buffer.duration)) return;
+    const n = oc.createBufferSource(), g = oc.createGain(); n.buffer = buffer; n.playbackRate.value = rate; g.gain.value = volume; n.connect(g); g.connect(oc.destination);
+    if (loop) { n.loop = true; n.loopEnd = buffer.duration; n.start(when, offset % buffer.duration); n.stop(Math.min(dur, when + length / rate)); } // the picture loops too
+    else n.start(when, Math.max(0, offset), length);
   };
-  play(S.buffer, 0, start, dur);
-  if (S.vocal) { const from = start - S.vocal.offset; play(S.vocal.buffer, Math.max(0, -from), Math.max(0, from), dur, S.vocal.volume); }
-  for (const c of S.p.clips) {
+  if (!mute.beat) play(S.buffer, 0, start, dur);
+  if (S.vocal && !mute.vocal) { const from = start - S.vocal.offset; play(S.vocal.buffer, Math.max(0, -from), Math.max(0, from), dur, S.vocal.volume); }
+  if (!mute.footage) for (const c of S.p.clips) {
     const m = c.volume > 0 && app.mediaById(c.src); if (!m || m.kind !== 'video') continue;
-    const b = await footageAudio(m); if (b) play(b, c.at * spb(), c.in, c.len * spb() * c.speed, c.volume, c.speed);
+    const b = await footageAudio(m); if (b) play(b, c.at * spb(), c.in, c.len * spb() * c.speed, c.volume, c.speed, true);
   }
   return oc.startRendering();
 }
-async function refreshAudio() {
-  const k = audioKey(); if (!k || k === mixKey) return mix;
-  mixKey = k; const job = ++mixJob, out = await buildMix();
-  if (job !== mixJob) return mix;
-  mix = out; if (clock.playing) startAudio(clock.time()); else clock.setBuffer(mix), clock.seek(S.playhead * spb());
-  return mix;
+/** The mix for the project as it is now. Callers that arrive while it is rendering wait for the same one. */
+function refreshAudio() {
+  const k = audioKey(); if (!k || app.exporting) return mixing;
+  if (k === mixKey) return mixing;
+  mixKey = k;
+  const job = buildMix().then((out) => {
+    if (job !== mixing) return mixing;
+    mix = out; if (clock.playing) startAudio(clock.time()); else { clock.setBuffer(mix); clock.seek(S.playhead * spb()); }
+    return mix;
+  });
+  mixing = job;
+  return job;
 }
 const startAudio = (sec) => clock.playBuffer(mix, { offset: sec, loop: true, map: (x) => x, kind: 'loop' });
 
@@ -143,12 +194,11 @@ const startAudio = (sec) => clock.playBuffer(mix, { offset: sec, loop: true, map
 app.seek = (beat) => {
   S.playhead = Math.max(0, Math.min(app.total() - 1e-3, beat));
   if (clock.playing) startAudio(S.playhead * spb()); else clock.seek(S.playhead * spb());
-  draw(); timeline.playhead();
+  draw(); timeline.playhead(); panels.tick();
 };
 app.toggle = async () => {
   if (clock.playing) { clock.pause(); S.playhead = clock.time() / spb(); for (const el of pool.values()) el.pause?.(); draw(); }
-  else { await refreshAudio(); if (mix) startAudio(S.playhead * spb()); }
-  $('#play').textContent = clock.playing ? '❚❚' : '▶';
+  else { clock.ctx.resume(); await refreshAudio(); if (mix && !clock.playing) startAudio(S.playhead * spb()); }
 };
 
 // ---- video elements: one per (media, lane, odd/even cut) so the next cut is already seeked
@@ -200,14 +250,15 @@ function draw() {
 }
 app.draw = draw;
 function frameLoop() {
-  if (clock.playing && S.track) { S.playhead = Math.min(app.total() - 1e-3, clock.time() / spb()); draw(); timeline.playhead(); panels.tick(); }
   requestAnimationFrame(frameLoop);
+  if (clock.playing && S.track) { S.playhead = Math.min(app.total() - 1e-3, clock.time() / spb()); draw(); timeline.playhead(); panels.tick(); }
 }
+clock.onChange((playing) => { $('#play').textContent = playing ? '❚❚' : '▶'; });
 
 // ---- thumbnails of every template, built from this footage
 let thumbBusy = false;
 app.drawThumbs = async (canvases) => {
-  if (thumbBusy || !S.track || clock.playing) return; thumbBusy = true; app.thumbsDirty = false;
+  if (thumbBusy || !S.track || clock.playing) { app.thumbsDirty = true; return; } thumbBusy = true; app.thumbsDirty = false;
   const own = new Map();
   for (const [id, cv] of canvases) {
     if (clock.playing || app.exporting) { app.thumbsDirty = true; break; }
@@ -228,20 +279,22 @@ app.drawThumbs = async (canvases) => {
   }
   for (const v of own.values()) { v.removeAttribute('src'); v.load(); }
   thumbBusy = false;
+  if (app.thumbsDirty && !clock.playing && !app.exporting) setTimeout(() => panels.render(), 50);
 };
 
 // ---- export
 app.render = async (project, { onProgress = () => {}, isCancelled = () => false, width } = {}) => {
   const libs = await (app.libs || (app.libs = loadLibs()));
   const a = M.ASPECTS[project.aspect], scale = width ? width / a.W : 1, W = Math.round(a.W * scale / 2) * 2, H = Math.round(a.H * scale / 2) * 2;
+  if (!libs.mediabunny) { app.libs = null; throw new Error('The video encoder library did not load. Check your connection and try again.'); }
   const codecs = await canOffline(libs.mediabunny, W, H, 12, FPS);
-  if (!libs.mediabunny) throw new Error('The video encoder library did not load. Check your connection and reload.');
   if (!codecs) throw new Error('This browser cannot encode video. Use a current Chrome or Edge.');
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   const keep = S.p; S.p = project; app.exporting = true;
   try {
     if (project.clips.some((c) => String(c.src).startsWith('look:'))) await looks.ready();
-    const audio = (await prepareAudio(await buildMix(), { inT: 0, outT: app.dur() }, { loudness: -14, loopSafe: false })).buffer;
+    const prepared = await prepareAudio(await buildMix(), { inT: 0, outT: app.dur() }, { loudness: -14, loopSafe: false }), audio = prepared.buffer;
+    app.lastLufs = prepared.stats.outLufs;
     const els = new Map(), sources = new Map();
     const beforeFrame = async (t) => {
       const b = t / spb(); sources.clear();
@@ -249,7 +302,7 @@ app.render = async (project, { onProgress = () => {}, isCancelled = () => false,
         const m = app.mediaById(c.src); if (!m) continue;
         const k = m.id + c.lane + c.region; let el = els.get(k);
         if (!el) { if (m.kind === 'image') { el = new Image(); el.src = m.url; await el.decode(); } else { el = videoEl(m.url); await new Promise((r, j) => { el.onloadeddata = r; el.onerror = () => j(new Error('cannot read ' + m.name)); }); } els.set(k, el); }
-        if (m.kind === 'video') await seek(el, sourceTime(c, b, m));
+        if (m.kind === 'video') await seek(el, sourceTime(c, b, m) + 0.004); // past the frame edge: files round timestamps to 1 ms, and landing just short repeats a frame
         sources.set(c.id, el);
       }
     };
@@ -262,7 +315,9 @@ app.render = async (project, { onProgress = () => {}, isCancelled = () => false,
 app.exportTemplates = async (ids) => {
   const dlg = $('#dlg'); let cancelled = false;
   dlg.innerHTML = '<h2>Exporting</h2><p id="exMsg" role="status">Preparing…</p><progress id="exBar" max="1" value="0"></progress><div class="row" style="justify-content:flex-end;margin:10px 0 0"><button class="btn" id="exCancel">Cancel</button></div>';
-  dlg.querySelector('#exCancel').onclick = () => { cancelled = true; dlg.close(); };
+  // stays open until the render has stopped, so nothing can be edited while the project is swapped
+  dlg.querySelector('#exCancel').onclick = () => { if (dlg.dataset.done) return dlg.close(); cancelled = true; dlg.querySelector('#exMsg').textContent = 'Cancelling…'; };
+  delete dlg.dataset.done; dlg.oncancel = (e) => { if (!dlg.dataset.done) { e.preventDefault(); cancelled = true; } };
   dlg.showModal(); if (clock.playing) app.toggle();
   try {
     let n = 0;
@@ -270,11 +325,11 @@ app.exportTemplates = async (ids) => {
       const project = id === null ? S.p : app.templated(id), name = TEMPLATES.find((t) => t.id === project.template)?.name || 'edit';
       dlg.querySelector('#exMsg').textContent = `${name}${ids.length > 1 ? ` (${++n} of ${ids.length})` : ''}`;
       const out = await app.render(project, { onProgress: (x) => { dlg.querySelector('#exBar').value = x; }, isCancelled: () => cancelled });
-      if (!out) break;
+      if (!out || cancelled) break;
       await saveFile(out.blob, `${slug(S.p.title)}-${slug(name)}-${S.p.aspect}.${out.ext}`);
     }
-    if (!cancelled) { dlg.close(); status('Exported. Check your downloads.'); }
-  } catch (e) { console.warn(e); dlg.querySelector('#exMsg').textContent = e.message; dlg.querySelector('#exCancel').textContent = 'Close'; }
+    dlg.dataset.done = '1'; dlg.close(); status(cancelled ? 'Export cancelled.' : app.lastLufs < -15 ? `Exported at ${app.lastLufs.toFixed(1)} LUFS: the beat's peaks stop it reaching -14. Use a mastered file for a louder video.` : 'Exported. Check your downloads.');
+  } catch (e) { console.warn(e); app.lastError = e.message; dlg.dataset.done = '1'; dlg.querySelector('#exMsg').textContent = e.message; dlg.querySelector('#exCancel').textContent = 'Close'; }
 };
 
 // ---- wiring
@@ -282,10 +337,10 @@ const timeline = createTimeline(app), panels = createPanels(app);
 app.timeline = timeline; app.panels = panels;
 async function boot() {
   const saved = await db.get('project'), files = await db.get('files');
-  if (saved) { S.p = { ...M.newProject(), ...saved.p }; S.edited = saved.edited; }
+  if (saved) { S.p = { ...M.newProject(), ...saved.p }; if (saved.edited) S.edited = true; }
   for (const m of files?.media || []) S.media.push({ ...m, url: URL.createObjectURL(m.blob) });
   status('Analysing the beat…');
-  if (files?.beat) await app.setBeat(files.beat, true); else await app.demoBeat();
+  if (files?.beat) await app.setBeat(files.beat, true); else await app.demoBeat(!!saved);
   if (files?.vocal) { const b = await decodeFile(files.vocal.blob, clock.ctx); S.vocal = { ...files.vocal, buffer: b }; }
   if (!saved) app.applyTemplate(S.media.length ? 'cookup' : 'look-player');
   app.changed(); timeline.fit();
@@ -294,6 +349,8 @@ async function boot() {
   frameLoop();
 }
 new ResizeObserver(() => { layoutMonitor(); }).observe($('#stage'));
+// the timeline and the picture do not take focus, so commit whatever field is being typed in before they act
+addEventListener('pointerdown', (e) => { const a = document.activeElement; if (a && a.matches('input, textarea, select') && e.target.closest('#lanes, #ruler, #stage')) a.blur(); }, true);
 let depth = 0; const dz = $('#dropzone'), hasFiles = (e) => [...e.dataTransfer.types].includes('Files');
 addEventListener('dragenter', (e) => { if (hasFiles(e)) { depth++; dz.hidden = false; } });
 addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; dz.hidden = true; } });
@@ -303,5 +360,6 @@ $('#pick').addEventListener('change', (e) => { app.importFiles([...e.target.file
 $('#undo').onclick = app.undo; $('#redo').onclick = app.redo;
 $('#export').onclick = () => app.exportTemplates([null]);
 $('#newSeq').onclick = async () => { if (!confirm('Clear the project and the timeline? This cannot be undone.')) return; await db.del('project'); await db.del('files'); location.reload(); };
+$('#title').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 $('#title').addEventListener('change', (e) => app.edit((p) => { const old = p.title; p.title = e.target.value.trim() || 'Untitled'; for (const t of p.texts) if (t.text === old) t.text = p.title; app.thumbsDirty = true; }));
 boot().catch((e) => { console.error(e); status('Could not start: ' + e.message); });

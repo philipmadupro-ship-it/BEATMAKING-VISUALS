@@ -27,18 +27,23 @@ const stamp = (h, m, s, ms) => (+h || 0) * 3600 + +m * 60 + +s + +`0.${ms || 0}`
 export function fromSrt(src) {
   const out = [];
   for (const block of src.replace(/\r/g, '').split(/\n\n+/)) {
-    const m = block.match(/(?:(\d+):)?(\d+):(\d+)[,.](\d+)\s*-->\s*(?:(\d+):)?(\d+):(\d+)[,.](\d+)\n([\s\S]+)/);
+    const m = block.match(/(?:(\d+):)?(\d+):(\d+)[,.](\d+)\s*-->\s*(?:(\d+):)?(\d+):(\d+)[,.](\d+)[^\n]*\n([\s\S]+)/);
     if (m) { const w = spread(m[9].replace(/<[^>]+>/g, '').replace(/\n/g, ' '), stamp(m[1], m[2], m[3], m[4]), stamp(m[5], m[6], m[7], m[8])); if (w.length) out.push(line(w)); }
   }
   return out;
 }
 export function fromLrc(src) {
   const rows = [];
-  for (const l of src.split(/\r?\n/)) { const m = l.match(/^\[(\d+):(\d+)(?:\.(\d+))?\](.*)$/); if (m) rows.push({ t: stamp(0, m[1], m[2], m[3]), text: m[4].trim() }); }
+  for (const l of src.split(/\r?\n/)) {
+    const m = l.match(/^((?:\[\d+:\d+(?:[.:]\d+)?\])+)(.*)$/); if (!m) continue; // a repeated line can carry several stamps
+    const text = m[2].replace(/<\d+:\d+(?:\.\d+)?>/g, '').trim();
+    for (const s of m[1].matchAll(/\[(\d+):(\d+)(?:[.:](\d+))?\]/g)) rows.push({ t: stamp(0, s[1], s[2], s[3]), text });
+  }
   rows.sort((a, b) => a.t - b.t);
   return rows.map((r, i) => (r.text ? line(spread(r.text, r.t, rows[i + 1]?.t ?? r.t + 3)) : null)).filter(Boolean);
 }
-export const toSrt = (lines, offset = 0) => lines.map((l, i) => {
-  const f = (t) => { const ms = Math.max(0, Math.round((t + offset) * 1000)), p = (n, k = 2) => String(n).padStart(k, '0'); return `${p(ms / 3600000 | 0)}:${p((ms / 60000 | 0) % 60)}:${p((ms / 1000 | 0) % 60)},${p(ms % 1000, 3)}`; };
+/** `offset` moves song time to file time; with `length`, only what falls inside [0, length] is written. */
+export const toSrt = (lines, offset = 0, length = Infinity) => lines.filter((l) => l.e + offset > 0 && l.s + offset < length).map((l, i) => {
+  const f = (t) => { const ms = Math.round(Math.max(0, Math.min(length, t + offset)) * 1000), p = (n, k = 2) => String(n).padStart(k, '0'); return `${p(ms / 3600000 | 0)}:${p((ms / 60000 | 0) % 60)}:${p((ms / 1000 | 0) % 60)},${p(ms % 1000, 3)}`; };
   return `${i + 1}\n${f(l.s)} --> ${f(l.e)}\n${l.words.map((w) => w.w).join(' ')}\n`;
 }).join('\n');

@@ -36,6 +36,87 @@ function cuts(ctx, list, step, extra = () => ({})) {
 }
 const chip = (c) => `${Math.round(c.bpm)} BPM · ${c.key}`;
 
+// ---- shared by the formats researched in docs-cut-templates.md
+/** The beat where the payoff lands: the drop, or (when the section starts on it) the middle bar line. */
+const payoff = (c) => (c.drop >= 4 && c.drop <= c.total - 4 ? c.drop : 4 * Math.floor(c.total / 8) || c.total / 2);
+const sourceOf = (c, p) => c.sources.find((s) => s.id === p.src);
+/** The same shot, `at` beats further into the footage (so a re-framing does not restart the action). */
+function later(c, p, at, len) {
+  const s = sourceOf(c, p);
+  if (!s || s.kind !== 'video') return { src: p.src, in: 0 };
+  return { src: p.src, in: Math.round(Math.max(0, Math.min(s.dur - len * c.spb - 0.05, p.in + at * c.spb)) * 1000) / 1000 };
+}
+/** Loop-friendly end: the last beat is the opening picture and hook again, running into frame 0. */
+function loop(c, clips, texts) {
+  const at = c.total - 1;
+  const trim = (l) => l.filter((q) => q.at < at).map((q) => (q.at + q.len > at ? { ...q, len: at - q.at } : q));
+  const head = clips.filter((q) => q.at === 0).map((q) => {
+    const s = sourceOf(c, q);
+    return { ...q, id: uid(), at, len: 1, in: s && s.kind === 'video' ? Math.round(Math.max(0, q.in - c.spb) * 1000) / 1000 : 0 };
+  });
+  const heads = texts.filter((q) => q.at === 0).map((q) => ({ ...q, id: uid('t'), at, len: 1, ref: { at: 0, len: q.len, shift: at } }));
+  return { clips: [...trim(clips), ...head], texts: [...trim(texts), ...heads] };
+}
+const bar = (at, len, y = 0.765) => text(at, len, 'progress bar', { kind: 'bar', y, size: 14 });
+const dots = (at, len, y) => text(at, len, 'beat dots', { kind: 'dots', y, size: 34 });
+
+const FORMATS = [
+  { id: 'flip', name: 'Sample Flip', blurb: 'The sample in a black-and-white card, then the flip full screen on the drop.',
+    build(c) {
+      const d = payoff(c);
+      const before = pieces(0, d, () => 8).flatMap(([at, len]) => { const p = c.pick(len * c.spb); return [make({ at, len, ...p, lane: 'V1', region: 'backdrop', mono: true }), make({ at, len, ...p, lane: 'V2', region: 'card', mono: true })]; });
+      const after = cuts(c, [d, c.total], (b) => (b < d + 8 ? 4 : 2), () => ({ punch: true }));
+      return loop(c, [...before, ...after], [text(0, d, 'the sample', { y: 0.2, size: 72 }), text(0, d, 'wait for the flip', { style: 'pill', y: 0.72, size: 40 }),
+        text(d, c.total - d, 'the flip', { y: 0.2, size: 96 }), text(d, c.total - d, chip(c), { style: 'pill', y: 0.74, size: 40 })]);
+    } },
+  { id: 'guess', name: 'Guess the Sample', blurb: 'An extreme close-up that pulls back in four steps, full picture on the drop.',
+    build(c) {
+      const d = payoff(c), n = 4, step = d / n, first = c.pick(d * c.spb);
+      const teaser = Array.from({ length: n }, (_, i) => make({ at: i * step, len: step, ...later(c, first, i * step, step), scale: Math.round((3.2 - 1.8 * (i / (n - 1))) * 100) / 100 }));
+      const reveal = cuts(c, [d, c.total], () => 4, () => ({ punch: true }));
+      return loop(c, [...teaser, ...reveal], [text(0, d, 'guess the sample', { y: 0.2, size: 72 }), text(0, d, d > 8 ? 'reveal in {left}' : 'reveal in {beat}', { style: 'pill', y: 0.72, size: 44 }),
+        text(d, c.total - d, 'got it?', { y: 0.2, size: 96 }), text(d, c.total - d, 'comment your guess', { style: 'pill', y: 0.74, size: 44 })]);
+    } },
+  { id: 'versus', name: 'Who Cooked', blurb: 'A against B: one half lit at a time, both on the drop. Comment bait.',
+    build(c) {
+      const d = payoff(c), A = c.sources[0], B = c.sources[1] || A;
+      const turn = d >= 16 ? 4 : d / 2;
+      const half = (lane, region, src, lit) => pieces(0, c.total, (x) => (x < d ? Math.min(turn, d - x) : 8)).map(([at, len]) => {
+        const on = at >= d || (Math.floor(at / turn) % 2 === 0) === lit;
+        return make({ lane, region, at, len, ...c.pick(len * c.spb, src), dim: on ? 0 : 0.7, mono: !on, punch: at >= d });
+      });
+      return loop(c, [...half('V2', 'top', A, true), ...half('V1', 'bottom', B, false)], [
+        text(0, c.total, 'A', { y: 0.19, size: 96 }), text(0, c.total, 'B', { y: 0.73, size: 96 }),
+        text(0, d, 'who cooked harder?', { style: 'pill', y: 0.5, size: 46 }), text(d, c.total - d, 'comment A or B', { style: 'pill', y: 0.5, size: 46 })]);
+    } },
+  { id: 'stems', name: 'Stem Stack', blurb: 'A layer is ticked off every quarter of the build and the cuts get faster. Rename the layers to match your beat.',
+    build(c) {
+      const d = payoff(c), per = d / 4;
+      const clips = [8, 4, 2, 1].flatMap((step, i) => cuts(c, [i * per, (i + 1) * per], () => step));
+      clips.push(...cuts(c, [d, c.total], () => 2, () => ({ punch: true })));
+      const layers = ['+ melody', '+ drums', '+ 808', '+ the sauce'].map((name, i) => text(i * per, d - i * per, name, { y: 0.2 + i * 0.065, size: 52 }));
+      return loop(c, clips, [...layers, bar(0, d), text(d, c.total - d, 'all of it', { style: 'outline', y: 0.22, size: 100 })]);
+    } },
+  // `look` makes this one work with no footage: the U2C scope look stands in.
+  { id: 'rate', name: 'Rate the Drop', look: 'scope', blurb: 'A filling bar and a 4-3-2-1 count into the drop, then asks for a score. No footage needed.',
+    build(c) {
+      const d = payoff(c);
+      const clips = !c.sources.length ? [make({ at: 0, len: c.total, src: 'look:scope', region: 'card' })]
+        : [...cuts(c, [0, d], () => 8), ...cuts(c, [d, c.total], (b) => (b < d + 8 ? 1 : 2), () => ({ punch: true }))];
+      const texts = [text(0, c.total, 'rate this drop 1-10', { y: 0.2, size: 60 }), bar(0, d),
+        text(d - 4, 4, '{beat}', { style: 'outline', y: 0.47, size: 300 }),
+        text(d, c.total - d, 'your score?', { style: 'pill', y: 0.74, size: 54 })];
+      return c.sources.length ? loop(c, clips, texts) : { clips, texts };
+    } },
+  { id: 'bars16', name: 'Your Bars', blurb: 'Open beat for a rapper: footage on top, a bar counter and beat dots below to write to.',
+    build(c) {
+      const clips = cuts(c, [0, c.total], () => 8, (i, at) => ({ region: 'upper', punch: at >= c.drop && c.drop > 0 }));
+      return { ...loop(c, clips, [text(0, c.total, 'open beat. your turn', { y: 0.2, size: 56 }),
+        text(0, c.total, 'bar {bar} / {bars}', { style: 'clean', y: 0.655, size: 70 }), dots(0, c.total, 0.715),
+        text(0, c.total, chip(c), { style: 'pill', y: 0.755, size: 34 })]), capStyle: { preset: 'highlight', y: 0.52, size: 64, words: 4 } };
+    } },
+];
+
 export const TEMPLATES = [
   { id: 'cookup', name: 'Cook Up', blurb: 'Hook line, cuts every 2 bars, then every bar with a punch at the drop.',
     build(c) {
@@ -81,6 +162,7 @@ export const TEMPLATES = [
     build(c) {
       return { clips: cuts(c, [0, c.total], () => 8), texts: [text(0, c.total, 'send this to a rapper', { style: 'pill', y: 0.18, size: 38 })], capStyle: { preset: 'highlight', y: 0.62, size: 78, words: 3 } };
     } },
+  ...FORMATS,
   ...['player', 'exe', 'lab', 'scope'].map((look) => ({ id: 'look-' + look, look, name: { player: 'U2C Player', exe: 'U2C EXE', lab: 'U2C LAB', scope: 'U2C SCOPE' }[look], blurb: 'Your studio look, drawn from the audio. No footage needed.',
     build(c) { return { clips: [make({ at: 0, len: c.total, src: 'look:' + look })], texts: [] }; } })),
 ];
