@@ -12,7 +12,7 @@ const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelect
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const getp = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 // control kinds: prop-num | prop-bool | prop-enum (seg) | prop-sel | prop-color | tag | proj | stage | aspect | len | seed | action
-const G = [
+export const G = [
   ['Intro', 'How the video opens', [
     { id: 'intro.style', k: 'seg', path: 'intro.style', label: 'Intro style', opts: [['sphere', 'Sphere'], ['flow', 'Flow']], hint: 'Sphere: the covers orbit on a spinning 3D sphere. Flow: a row of cards.' },
     { id: 'seed', k: 'seed', label: 'Variation', hint: 'Same variation = same video. A new one reshuffles the camera order, intro direction and hook.' },

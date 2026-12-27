@@ -1,4 +1,6 @@
 // The timeline: ruler in bars, video / text / caption lanes, audio lanes, tools (Selection, Razor, Slip, Hand).
+import { CUE_PATHS, CUE_KIND, look as lookOf, cueKeys, setCues } from './lookopts.js';
+import { LAYOUT, WINDOW_LABELS } from '../v8/layout.js';
 import { VIDEO_LANES, activeAt, snapBeat, splitClip, trimClip, removeClips, overwrite, uid, clipDefaults, MIN_LEN } from './model.js';
 
 const $ = (s) => document.querySelector(s);
@@ -41,11 +43,59 @@ export function createTimeline(app) {
     }
     return { n: Math.max(1, rows.length), of };
   }
+  // ---- the look's cue rows (camera, text, effects): the studio's cue sheet on the timeline
+  const cueLook = () => { const all = S.p.clips.filter((c) => lookOf(c.src)); if (!all.length) return null; return lookOf((all.find((c) => S.sel.has(c.id)) || all.find((c) => S.playhead >= c.at && S.playhead < c.at + c.len) || all[0]).src); };
+  const cueSheet = () => { const l = cueLook(); return l ? app.looks.sheet(l) : null; };
+  const CUE_LANES = { qCAM: 'CAM', qTXT: 'TXT', qFX: 'FX' };
+  const cueName = (path, k, sheet) => {
+    if (path === 'camera.shot') return k.v === 'wide' ? 'Wide' : WINDOW_LABELS[k.v] || String(k.v);
+    if (path === 'term.line') return typeof k.v === 'number' ? (sheet.tags.social?.terminal?.[k.v] ?? app.looks.defaults.social.terminal[k.v] ?? 'line') : String(k.v);
+    if (path === 'text.cue') return String(k.v);
+    return { 'fx.invert': 'Negative', 'fx.glitch': 'Glitch', 'fx.flash': 'Flash', 'logo.hero': 'Logo hero' }[path];
+  };
+  const filled = (t) => String(t).replace(/\{titleWord\}/g, S.p.title.split(/\s+/)[0].toUpperCase()).replace(/\{[Tt]itle\}/g, S.p.title).replace(/\{bpm\}/g, Math.round(S.track.bpm)).replace(/\{key\}/g, app.key());
+  function cueItems(sheet) {
+    const out = [], total = app.total();
+    for (const [lane, key] of Object.entries(CUE_LANES)) for (const path of CUE_PATHS[key]) {
+      const keys = cueKeys(sheet, path);
+      keys.forEach((k, i) => {
+        if (k.b >= total) return;
+        const len = path === 'camera.shot' ? (keys[i + 1] ? keys[i + 1].b : total) - k.b : CUE_KIND[path] === 'event' ? 0.25 : Math.min(k.dur ?? 1, keys[i + 1] ? Math.max(0.25, keys[i + 1].b - k.b) : total);
+        const at = Math.max(0, k.b);
+        out.push({ id: `q|${path}|${i}`, lane, at, len: Math.max(0.25, Math.min(total, k.b + len) - at), kind: 'cue', ref: { path, index: i, k, name: filled(cueName(path, k, sheet)) } });
+      });
+    }
+    return out;
+  }
+  function editCues(path, fn) {
+    const sheet = cueSheet(); if (!sheet) return;
+    app.edit((p) => { const keys = cueKeys(sheet, path); fn(keys); setCues(p, sheet, path, keys); });
+  }
+  function removeCues() {
+    const by = new Map();
+    for (const id of S.sel) if (id.startsWith('q|')) { const [, path, i] = id.split('|'); (by.get(path) || by.set(path, new Set()).get(path)).add(+i); }
+    if (!by.size) return false;
+    const sheet = cueSheet();
+    app.edit((p) => { for (const [path, ix] of by) setCues(p, sheet, path, cueKeys(sheet, path).filter((_, i) => !ix.has(i))); for (const id of [...S.sel]) if (id.startsWith('q|')) S.sel.delete(id); });
+    return true;
+  }
+  /** Add a cue at beat b: a menu of what this row can hold. */
+  function addCue(lane, b, x, y) {
+    const at = Math.max(0, Math.min(Math.floor(b * 4) / 4, app.total() - 0.25)), look = cueLook(), aspect = S.p.aspect === '169' ? '169' : '916';
+    const add = (path, key) => () => { editCues(path, (keys) => { const same = keys.findIndex((q) => Math.abs(q.b - at) < 1e-6); if (same >= 0 && path === 'camera.shot') keys.splice(same, 1); keys.push({ b: at, ...key }); }); app.status('Cue added. Drag it to move it, Delete removes it.'); };
+    let items;
+    if (lane === 'qCAM') items = ['wide', ...Object.keys(LAYOUT[look][aspect])].map((w) => [w === 'wide' ? 'Back to wide' : 'Go to ' + (WINDOW_LABELS[w] || w), add('camera.shot', { v: w, transition: 'push', dur: 2, ease: 'spring' })]);
+    else if (lane === 'qTXT') items = [...[0, 1, 2, 3].map((n) => [`Terminal line ${n + 1}`, add('term.line', { v: n, dur: 4 })]), ['Your own text…', () => { const v = prompt('Text on screen', 'RUN IT BACK'); if (v) add('text.cue', { v, dur: 4 })(); }]];
+    else items = [['Negative (1 bar)', add('fx.invert', { v: true, dur: 4 })], ['Glitch (1 beat)', add('fx.glitch', { v: 0.5, dur: 1 })], ['Flash (1 frame)', add('fx.flash', { v: 1 })], ['Logo hero (1 bar)', add('logo.hero', { v: true, dur: 4 })]];
+    openMenu(x, y, items);
+  }
   /** Everything that sits on a lane, as {id, lane, at, len, kind, ref}. */
   function items() {
     const rows = titleRows();
     const out = S.p.clips.map((c) => ({ id: c.id, lane: c.lane, at: c.at, len: c.len, kind: 'clip', ref: c }));
     for (const t of S.p.texts) out.push({ id: t.id, lane: rows.of.get(t.id), at: t.at, len: t.len, kind: 'text', ref: t });
+    const sheet = cueSheet();
+    if (sheet) out.push(...cueItems(sheet));
     for (const l of S.p.captions) { const at = capBeat(l.s), end = capBeat(l.e); if (end > 0 && at < app.total()) out.push({ id: l.id, lane: 'CC', at, len: end - at, kind: 'caption', ref: l }); }
     return out;
   }
@@ -53,12 +103,16 @@ export function createTimeline(app) {
   const laneList = () => {
     // like Premiere: there is always a free video track above the top clip to drag onto
     const top = Math.min(4, Math.max(3, 1 + Math.max(0, ...S.p.clips.map((c) => +c.lane.slice(1) || 1))));
-    return [...(S.p.captions.length ? ['CC'] : []), ...Array.from({ length: titleRows().n }, (_, i) => 'T' + (i + 1)), ...VIDEO_LANES.filter((l) => +l.slice(1) <= top), 'A1', ...(S.vocal ? ['A2'] : []), ...(sounding().length ? ['A3'] : [])];
+    return [...(cueLook() ? Object.keys(CUE_LANES) : []), ...(S.p.captions.length ? ['CC'] : []), ...Array.from({ length: titleRows().n }, (_, i) => 'T' + (i + 1)), ...VIDEO_LANES.filter((l) => +l.slice(1) <= top), 'A1', ...(S.vocal ? ['A2'] : []), ...(sounding().length ? ['A3'] : [])];
   };
-  const LANE_NAME = { CC: 'Captions', T1: 'Titles', A1: 'Beat', A2: 'Vocal', A3: 'Footage' };
+  const LANE_NAME = { CC: 'Captions', T1: 'Titles', A1: 'Beat', A2: 'Vocal', A3: 'Footage', qCAM: 'Camera', qTXT: 'Text', qFX: 'Effects' };
   const AUDIO_KEY = { A1: 'beat', A2: 'vocal', A3: 'footage' };
   function labelHtml(l, h) {
     const name = LANE_NAME[l] || (l[0] === 'T' ? '' : l);
+    if (l[0] === 'q') {
+      const edited = CUE_PATHS[CUE_LANES[l]].some((p) => S.p.lk?.tracks?.[p]);
+      return `<div class="lab cue" data-lane="${l}" style="height:${h}px">${name}<span>${edited ? `<button data-cuereset="${l}" title="Back to the generated cues" aria-label="Reset ${name} cues">↺</button>` : ''}<button data-cueadd="${l}" title="Add a cue at the playhead" aria-label="Add ${name} cue">+</button></span></div>`;
+    }
     const btn = l[0] === 'A' ? `<button data-mute="${AUDIO_KEY[l]}" aria-pressed="${!!(S.p.mute || {})[AUDIO_KEY[l]]}" title="${(S.p.mute || {})[AUDIO_KEY[l]] ? 'Unmute' : 'Mute'} this track" aria-label="Mute ${name}">M</button>`
       : l[0] === 'T' && l !== 'T1' ? '' : `<button data-hide="${l}" aria-pressed="${!(S.p.hidden || {})[l]}" title="Show or hide this track" aria-label="Show ${name}">👁</button>`;
     return `<div class="lab" data-lane="${l}" style="height:${h}px">${name}${btn}<i class="rs" title="Drag to resize the track, double-click to reset"></i></div>`;
@@ -93,7 +147,7 @@ export function createTimeline(app) {
     ruler.width = w * dpr; ruler.height = 34 * dpr; ruler.style.width = w + 'px';
     const g = ruler.getContext('2d'); g.scale(dpr, dpr); g.font = '10px sans-serif';
     const drop = app.total() && S.track.song.phrases;
-    for (const q of drop || []) { const at = (q.bar - 1 + S.track.song.startIdx - S.p.startBar) * 4, len = q.bars * 4; if (at + len <= 0 || at >= total) continue; const x = Math.max(0, at) * z() - x0; g.fillStyle = q.label === 'drop' ? '#1473e6' : '#3a3a3a'; g.fillRect(x, 0, (Math.min(total, at + len) - Math.max(0, at)) * z() - 1, 11); g.fillStyle = '#fff'; g.fillText(q.label, x + 4, 9); }
+    for (const q of drop || []) { const at = (q.bar - 1 + S.track.song.startIdx - S.p.startBar) * 4, len = q.bars * 4; if (at + len <= 0 || at >= total) continue; const x = Math.max(0, at) * z() - x0; g.fillStyle = q.label === 'drop' ? '#ffffff30' : '#3a3a3a'; g.fillRect(x, 0, (Math.min(total, at + len) - Math.max(0, at)) * z() - 1, 11); g.fillStyle = '#fff'; g.fillText(q.label, x + 4, 9); }
     for (let b = 0; b <= total; b++) {
       const x = b * z() - x0; if (x < -30 || x > w + 30) continue;
       const bar = b % 4 === 0; if (!bar && z() < 12) continue;
@@ -108,15 +162,16 @@ export function createTimeline(app) {
     const hs = heights(list);
     labels.innerHTML = list.map((l, i) => labelHtml(l, hs[i])).join('');
     lanes.innerHTML = list.map((l, n) => `<div class="lane" data-lane="${l}" style="height:${hs[n]}px;background:repeating-linear-gradient(90deg,#ffffff0d 0 1px,transparent 1px ${z() * 4}px)">${l === 'A3' ? sounding().map((c) => `<div class="item audio" data-id="${c.id}" style="left:${c.at * z()}px;width:${Math.max(3, c.len * z() - 1)}px"><span>${esc(app.mediaById(c.src).name)} · ${Math.round(c.volume * 100)}%</span></div>`).join('') : l[0] === 'A' ? '<canvas></canvas>' : all.filter((i) => i.lane === l).map(itemHtml).join('')}</div>`).join('');
-    const a1 = lanes.querySelector('[data-lane=A1] canvas'); wave(a1, S.buffer, app.startSec(), app.dur(), '#3fbf9d', hs[list.indexOf('A1')]);
+    const a1 = lanes.querySelector('[data-lane=A1] canvas'); wave(a1, S.buffer, app.startSec(), app.dur(), '#ffffff73', hs[list.indexOf('A1')]);
     const g = a1.getContext('2d'), sx = a1.width / app.dur(); g.fillStyle = '#ffffffaa'; for (const t of S.track.kicks.t) if (t >= app.startSec() && t < app.startSec() + app.dur()) g.fillRect((t - app.startSec()) * sx, 0, 1, 5);
-    if (S.vocal) wave(lanes.querySelector('[data-lane=A2] canvas'), S.vocal.buffer, app.startSec() - S.vocal.offset, app.dur(), '#c9a24c', hs[list.indexOf('A2')]);
+    if (S.vocal) wave(lanes.querySelector('[data-lane=A2] canvas'), S.vocal.buffer, app.startSec() - S.vocal.offset, app.dur(), '#c8a47a', hs[list.indexOf('A2')]);
     for (const l of lanes.children) l.classList.toggle('off', l.dataset.lane[0] === 'A' ? !!(S.p.mute || {})[AUDIO_KEY[l.dataset.lane]] : !!(S.p.hidden || {})[l.dataset.lane[0] === 'T' ? 'T1' : l.dataset.lane]);
     lanes.classList.toggle('lanes-cut', S.tool === 'c');
     if (meter.height !== main.clientHeight) meter.height = main.clientHeight;
     drawRuler(); playhead();
   }
   function itemHtml(i) {
+    if (i.kind === 'cue') return `<div class="item cue${i.ref.path === 'camera.shot' && i.ref.k.v === 'wide' ? ' wide' : ''}${S.sel.has(i.id) ? ' sel' : ''}" data-id="${i.id}" style="left:${i.at * z()}px;width:${Math.max(3, i.len * z() - 1)}px" title="${esc(i.ref.name)}: drag to move, Delete removes"><span>${esc(i.ref.name)}</span>${CUE_KIND[i.ref.path] === 'clip' ? '<i class="h r"></i>' : ''}</div>`;
     const c = i.ref, m = i.kind === 'clip' && app.mediaById(c.src), look = i.kind === 'clip' && String(c.src).startsWith('look:');
     const name = i.kind === 'text' ? (c.kind === 'bar' ? 'Progress bar' : c.kind === 'dots' ? 'Beat dots' : c.text) : i.kind === 'caption' ? c.words.map((w) => w.w).join(' ') : look ? 'U2C ' + c.src.slice(5).toUpperCase() : m ? m.name : 'missing';
     const extra = m ? `;background-image:url(${m.thumb})` : '';
@@ -151,7 +206,7 @@ export function createTimeline(app) {
   }
   /** Ctrl+K: the selected items under the playhead, or everything under it when none of the selection is there. */
   function splitAt(b, only = null) {
-    const under = items().filter((i) => b > i.at + MIN_LEN / 2 && b < i.at + i.len - MIN_LEN / 2);
+    const under = items().filter((i) => i.kind !== 'cue' && b > i.at + MIN_LEN / 2 && b < i.at + i.len - MIN_LEN / 2);
     let hit = only ? under.filter((i) => i.id === only) : under.filter((i) => S.sel.has(i.id));
     if (!only && !hit.length) hit = under.filter((i) => i.kind !== 'caption');
     if (!hit.length) return;
@@ -160,13 +215,13 @@ export function createTimeline(app) {
     });
   }
   function remove(ripple) {
-    if (!S.sel.size) return;
+    if (!S.sel.size || removeCues()) return;
     app.edit((p) => { p.clips = removeClips(p.clips, S.sel, ripple); p.texts = removeClips(p.texts.map((t) => ({ ...t, lane: 'T1' })), S.sel, ripple); p.captions = p.captions.filter((l) => !S.sel.has(l.id)); S.sel.clear(); });
   }
 
   // ---- clipboard: clips and titles keep their spacing and track
   let clipboard = [];
-  const picked = () => items().filter((i) => S.sel.has(i.id) && i.kind !== 'caption');
+  const picked = () => items().filter((i) => S.sel.has(i.id) && i.kind !== 'caption' && i.kind !== 'cue');
   function copy() { const sel = picked(), t0 = Math.min(...sel.map((i) => i.at)); if (sel.length) clipboard = sel.map((i) => ({ kind: i.kind, at: i.at - t0, data: JSON.parse(JSON.stringify(i.ref)) })); return sel.length; }
   /** A copied title is the user's own: it stays when the template changes, and no longer follows the Text block. */
   function asCopy(kind, data, over) { const c = { ...JSON.parse(JSON.stringify(data)), ...over }; if (kind === 'text') { c.own = true; delete c.ck; delete c.orig; delete c.role; } return c; }
@@ -217,6 +272,12 @@ export function createTimeline(app) {
     else if (!el) { if (!e.shiftKey) S.sel.clear(); app.seek(snap(beatAt(e))); drag = { mode: 'scrub' }; app.changed(); }
     else {
       const id = el.dataset.id, it = items().find((i) => i.id === id);
+      if (it.kind === 'cue') {
+        S.sel.clear(); S.sel.add(id);
+        const r = el.getBoundingClientRect(), resize = CUE_KIND[it.ref.path] === 'clip' && r.right - e.clientX < Math.min(7, r.width / 3);
+        drag = { mode: 'cue', resize, id, path: it.ref.path, index: it.ref.index, x: e.clientX, start: beatAt(e), moved: false };
+        app.panels.render(); render(); lanes.setPointerCapture(e.pointerId); return;
+      }
       if (S.tool === 'c') { splitAt(snap(beatAt(e), new Set([id])), id); return; }
       if (e.shiftKey) { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); app.changed(); return; }
       const reselect = S.sel.has(id) && S.sel.size > 1;
@@ -248,6 +309,17 @@ export function createTimeline(app) {
     if (!drag) return;
     if (drag.mode === 'pan') { scroll.scrollLeft = drag.left - (e.clientX - drag.x); return; }
     if (drag.mode === 'scrub') { app.seek(beatAt(e)); return; }
+    if (drag.mode === 'cue') {
+      if (!drag.moved) {
+        if (Math.abs(e.clientX - drag.x) < 3) return;
+        const sheet = cueSheet(); app.begin(); drag.moved = true; drag.sheet = sheet; drag.keys = cueKeys(sheet, drag.path); drag.key = drag.keys[drag.index]; drag.b = drag.key.b; drag.dur = drag.key.dur ?? 1; drag.lanes = laneList();
+      }
+      const d = beatAt(e) - drag.start, k = drag.key;
+      if (drag.resize) k.dur = Math.max(0.25, snap(drag.b + drag.dur + d) - drag.b); else k.b = Math.max(0, Math.min(app.total() - 0.25, snap(drag.b + d)));
+      setCues(S.p, drag.sheet, drag.path, drag.keys.slice());
+      S.sel.clear(); S.sel.add(`q|${drag.path}|${S.p.lk.tracks[drag.path].keys.indexOf(k)}`);
+      render(); app.draw(); return;
+    }
     if (!drag.moved) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return; beginDrag(); }
     const main = drag.orig.find((o) => o.i.id === drag.id); if (!main) return;
     const d = beatAt(e) - drag.start, spb = app.spb(), total = app.total(), skip = new Set(S.sel), ref = main.i.ref;
@@ -282,6 +354,7 @@ export function createTimeline(app) {
   const end = () => {
     if (!drag) return;
     const d = drag; drag = null;
+    if (d.mode === 'cue') { if (d.moved) app.commit(); else app.seek(d.start); return; }
     if (d.moved) {
       const moving = d.orig.filter((o) => o.i.kind === 'clip').map((o) => o.i.ref), ids = new Set(moving.map((c) => c.id));
       for (const c of moving) S.p.clips = overwrite(S.p.clips.filter((q) => q === c || !ids.has(q.id) || q.lane !== c.lane), c, app.spb()).concat(S.p.clips.filter((q) => q !== c && ids.has(q.id) && q.lane === c.lane));
@@ -301,7 +374,11 @@ export function createTimeline(app) {
   lanes.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const el = e.target.closest('.item'), lane = e.target.closest('.lane')?.dataset.lane, at = snap(beatAt(e));
-    if (el) {
+    if (el?.classList.contains('cue')) {
+      const id = el.dataset.id, [, path, i] = id.split('|'); S.sel.clear(); S.sel.add(id); render();
+      openMenu(e.clientX, e.clientY, [['Move to playhead', () => editCues(path, (k) => { k[+i].b = Math.floor(S.playhead * 4) / 4; }), ''], ['Delete cue', () => remove(false), 'Del']]);
+    } else if (lane?.[0] === 'q') { app.seek(at); addCue(lane, at, e.clientX, e.clientY); }
+    else if (el) {
       const id = el.dataset.id; if (!S.sel.has(id)) { S.sel.clear(); S.sel.add(id); app.changed(); }
       const c = S.p.clips.find((q) => q.id === id), video = c && app.mediaById(c.src)?.kind === 'video', set = (fn) => app.edit((p) => p.clips.filter((q) => S.sel.has(q.id)).forEach(fn));
       openMenu(e.clientX, e.clientY, [
@@ -320,7 +397,10 @@ export function createTimeline(app) {
   // the project bin drags onto a lane
   lanes.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/u2c-media')) e.preventDefault(); });
   lanes.addEventListener('drop', (e) => { const id = e.dataTransfer.getData('text/u2c-media'); if (!id) return; e.preventDefault(); e.stopPropagation(); const l = e.target.closest('.lane')?.dataset.lane; addMedia(id, l && l[0] === 'V' ? l : 'V1', Math.max(0, snap(beatAt(e)))); });
-  labels.addEventListener('click', (e) => { const { hide, mute: m } = e.target.dataset; if (hide) app.edit((p) => { p.hidden = { ...p.hidden, [hide]: !(p.hidden || {})[hide] }; }); if (m) mute(m); });
+  labels.addEventListener('click', (e) => { const { cueadd, cuereset } = e.target.dataset;
+    if (cueadd) { const r = e.target.getBoundingClientRect(); addCue(cueadd, S.playhead, r.right, r.bottom); }
+    if (cuereset) app.edit((p) => { for (const path of CUE_PATHS[CUE_LANES[cuereset]]) delete p.lk.tracks?.[path]; });
+    const { hide, mute: m } = e.target.dataset; if (hide) app.edit((p) => { p.hidden = { ...p.hidden, [hide]: !(p.hidden || {})[hide] }; }); if (m) mute(m); });
   let sizing = null;
   labels.addEventListener('pointerdown', (e) => { if (!e.target.classList.contains('rs')) return; const lab = e.target.parentElement; sizing = { l: lab.dataset.lane, y: e.clientY, h: lab.offsetHeight }; labels.setPointerCapture(e.pointerId); e.preventDefault(); });
   labels.addEventListener('pointermove', (e) => { if (!sizing) return; laneH[sizing.l] = Math.round(Math.max(18, Math.min(220, sizing.h + e.clientY - sizing.y))); render(); });

@@ -475,7 +475,6 @@ body.col-resizing{cursor:ew-resize;user-select:none}
 @media (max-width:900px){.layers::before,.panel::before,.layers::after,.panel::after{display:none}.echo{font-size:56px}.tc{font-size:18px}}
 @media (prefers-reduced-motion:reduce){.toast.out{transform:none}}
 @media (max-width:560px){.top{gap:6px}.brand span,#palKbd,.saved{display:none}.top .btn.small{padding:4px 7px}}
-@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--glow:0 0 0 transparent}}
 :root[data-theme="light"]{--glow:0 0 0 transparent}
 /* ---- v22 editor pass: task controls, Advanced, coach, status strip, home, timeline inline editing */
 .quick{display:flex;flex-direction:column;gap:0}
@@ -846,3 +845,15 @@ body.simple #studio .song,body.simple #keysHint{display:none}
 .layer .lname small{margin-left:0;overflow:hidden;text-overflow:ellipsis}
 .layer .lname{text-overflow:ellipsis}
 .layer .ln-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---- U2C Beatstore control language (dark, the default): translucent at rest, brighter on hover and when on; solid white is kept for Export. */
+:root:not([data-theme="light"]) .btn{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.10);border-radius:8px}
+:root:not([data-theme="light"]) .btn:hover{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.20);color:#fff}
+:root:not([data-theme="light"]) .btn[aria-pressed="true"]{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.30);color:#fff}
+:root:not([data-theme="light"]) .btn.primary{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.30);color:#fff}
+:root:not([data-theme="light"]) #exportTop,:root:not([data-theme="light"]) #exBtn{background:#fff;border-color:#fff;color:#090907}
+:root:not([data-theme="light"]) .seg button[aria-pressed="true"]{background:rgba(255,255,255,.14);color:#fff}
+:root:not([data-theme="light"]) .ib{border-color:transparent;border-radius:8px}
+:root:not([data-theme="light"]) .ib:hover{background:rgba(255,255,255,.10)}
+:root:not([data-theme="light"]) .ib[aria-pressed="true"]{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.30)}
+a.btn{text-decoration:none}

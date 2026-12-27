@@ -7,6 +7,7 @@ import { transcribe } from './lyrics.js';
 import { saveFile } from '../export/save.js';
 import { slug } from '../util/draw.js';
 import { timecode, openMenu } from './timeline.js';
+import { createLookPanel } from './lookpanel.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -14,10 +15,12 @@ const h = (html) => { const t = document.createElement('template'); t.innerHTML 
 const folded = new Set((() => { try { return JSON.parse(localStorage.getItem('u2c.cut.folded')) || []; } catch { return []; } })());
 const saveFolded = () => { try { localStorage.setItem('u2c.cut.folded', JSON.stringify([...folded])); } catch {} };
 /** A foldable block with a triangle; `reset` adds a Reset button to its header. */
-function section(title, note = '', reset = null) {
-  const el = h(`<div class="sec${folded.has(title) ? ' folded' : ''}"><h3><button class="fold" aria-expanded="${!folded.has(title)}">${title}</button><small>${note}</small></h3></div>`);
+function section(title, note = '', reset = null, closed = false) {
+  // `closed` sections start folded: the stored set then holds the ones the user opened
+  const key = closed ? '+' + title : title, isFolded = () => (closed ? !folded.has(key) : folded.has(key));
+  const el = h(`<div class="sec${isFolded() ? ' folded' : ''}" data-sec="${title}"><h3><button class="fold" aria-expanded="${!isFolded()}">${title}</button><small>${note}</small></h3></div>`);
   const b = el.querySelector('.fold');
-  b.onclick = () => { folded.has(title) ? folded.delete(title) : folded.add(title); saveFolded(); el.classList.toggle('folded', folded.has(title)); b.setAttribute('aria-expanded', !folded.has(title)); };
+  b.onclick = () => { folded.has(key) ? folded.delete(key) : folded.add(key); saveFolded(); el.classList.toggle('folded', isFolded()); b.setAttribute('aria-expanded', !isFolded()); };
   if (reset) { const r = h(`<button class="reset" title="Reset ${title}" aria-label="Reset ${title}">Reset</button>`); r.onclick = reset; el.firstElementChild.append(r); }
   return el;
 }
@@ -66,7 +69,7 @@ export function createPanels(app) {
     const box = $('#beatcard'), tr = S.track, drops = dropStarts(tr.song).length; box.innerHTML = '';
     box.append(h(`<b title="${esc(S.beat?.name || '')}">${esc(S.beat ? S.beat.name : 'Demo beat (synthesised)')}</b>`), h(`<div class="meta">${esc(app.key())} · ${timecode(tr.duration).slice(0, 5)} · ${drops} drop${drops === 1 ? '' : 's'} · bars ${S.p.startBar + 1}–${S.p.startBar + S.p.bars}</div>`));
     const cv = document.createElement('canvas'); cv.width = 320; cv.height = 26; const g = cv.getContext('2d'), P = tr.peaks;
-    const paint = (a, b) => { g.clearRect(0, 0, 320, 26); for (let x = 0; x < 320; x++) { const c = Math.floor(x / 320 * P.cols), v = Math.max(P.max[c], -P.min[c]); g.fillStyle = x / 320 >= a && x / 320 < b ? '#4b9cf5' : '#555'; g.fillRect(x, 13 - v * 12, 1, v * 24); } };
+    const paint = (a, b) => { g.clearRect(0, 0, 320, 26); for (let x = 0; x < 320; x++) { const c = Math.floor(x / 320 * P.cols), v = Math.max(P.max[c], -P.min[c]); g.fillStyle = x / 320 >= a && x / 320 < b ? '#ffffffd9' : '#ffffff33'; g.fillRect(x, 13 - v * 12, 1, v * 24); } };
     paint(app.startSec() / tr.duration, (app.startSec() + app.dur()) / tr.duration);
     cv.title = 'Click to move the section, drag to choose its length'; cv.style.cursor = 'pointer';
     const barAt = (e) => { const t = Math.max(0, Math.min(1, e.offsetX / cv.clientWidth)) * tr.duration, next = tr.bars.findIndex((q) => q > t); return next < 0 ? tr.bars.length - 1 : Math.max(0, next - 1); };
@@ -84,6 +87,7 @@ export function createPanels(app) {
       row(filePick('Replace beat', 'audio/*', (f) => app.setBeat(f))));
   }
   /** `keep` leaves every cut at the same place in the song (in / out points); otherwise the edit travels with the section. */
+  app.lengths = () => [...new Set([2, 4, 8, 16, 32, S.p.bars])].filter((n) => n <= S.track.bars.length).sort((a, b) => a - b);
   function setSection(startBar, bars, keep = false, hand = startBar !== S.p.startBar || keep) {
     const n = S.track.bars.length; bars = Math.max(1, Math.min(bars, n)); startBar = Math.max(0, Math.min(startBar, n - bars));
     const shift = keep ? (startBar - S.p.startBar) * 4 : 0;
@@ -99,6 +103,7 @@ export function createPanels(app) {
     app.thumbsDirty = true; app.seek(Math.min(S.playhead - shift, bars * 4 - 1)); app.commit(); app.timeline.fit();
   }
   app.setSection = setSection;
+  const lookPanel = createLookPanel(app, { section, seg, hot, row, button, filePick });
   let binKey = null;
   function bin() {
     const k = S.media.map((m) => m.id).join(); if (k === binKey) return; binKey = k;
@@ -125,7 +130,7 @@ export function createPanels(app) {
   let thumbKey = '', thumbT = 0;
   function templates() {
     for (const [id, b] of cards) b.setAttribute('aria-pressed', id === S.p.template);
-    const k = [S.media.map((m) => m.id), S.p.startBar, S.p.bars, S.p.hand, S.p.seed, S.p.title, app.key(), S.track.bpm, S.track.t0, S.p.aspect, JSON.stringify([S.p.copy, S.p.texts.filter((t) => t.own)])].join('|');
+    const k = [S.media.map((m) => m.id), S.p.startBar, S.p.bars, S.p.hand, S.p.seed, S.p.title, app.key(), S.track.bpm, S.track.t0, S.p.aspect, JSON.stringify([S.p.copy, S.p.lk, S.p.texts.filter((t) => t.own)])].join('|');
     if ($('[data-pane=templates]').hidden || (k === thumbKey && !app.thumbsDirty)) return;
     thumbKey = k; clearTimeout(thumbT);
     thumbT = setTimeout(() => app.drawThumbs([...cards].map(([id, b]) => [id, b.firstElementChild])), 250);
@@ -142,7 +147,14 @@ export function createPanels(app) {
   // ---- properties
   function props() {
     const box = $('#props'); if (box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
-    const top = box.scrollTop; box.innerHTML = '';
+    const top = box.scrollTop, was = box.scrollHeight; box.innerHTML = ''; void was;
+    const lookId = lookPanel.active(), one = lookId && S.p.clips.filter((c) => S.sel.has(c.id));
+    if (lookId) {
+      if (one.length) box.append(row(button('Delete clip', () => app.timeline.remove(false))));
+      lookPanel.render(box, lookId);
+      if (!one.length) sequenceProps(box);
+      box.scrollTop = top; return;
+    }
     const clips = S.p.clips.filter((c) => S.sel.has(c.id)), text = S.p.texts.find((t) => S.sel.has(t.id));
     if (clips.length) clipProps(box, clips);
     else if (text) textProps(box, text);
@@ -163,7 +175,6 @@ export function createPanels(app) {
       ...(m.kind === 'image' ? [seg('Photo push', c.push !== false, [[true, 'On'], [false, 'Off']], all((q, v) => (q.push = v)))] : []),
       seg('Black & white', c.mono, [[false, 'Off'], [true, 'On']], all((q, v) => (q.mono = v))),
       hot('Darken', (c.dim || 0) * 100, { min: 0, max: 100, unit: ' %', set: all((q, v) => (q.dim = v / 100)) }));
-    if (!m) motion.append(h('<p class="hint">A studio look, drawn full frame from the audio. Split, trim or move it like any clip.</p>'));
     box.append(motion);
     if (m && m.kind === 'video') {
       const time = section('Footage', `${timecode(m.dur).slice(0, 5)} long`, () => { into(); app.edit(() => all((q) => Object.assign(q, { speed: 1, volume: 0 }))()); });
@@ -210,7 +221,7 @@ export function createPanels(app) {
     s.append(len,
       hot('First bar', p.startBar + 1, { min: 1, max: S.track.bars.length - p.bars + 1, live: false, set: (v) => setSection(Math.round(v) - 1, S.p.bars, false, true) }),
       row(button('Jump to the drop', jump), button('Add title', () => app.addTitle())));
-    const words = section('Text', 'kept across templates', () => app.edit((q) => { q.copy = {}; for (const t of q.texts) if (t.ck) t.text = t.orig; }));
+    const words = section('Titles', 'kept across templates', () => app.edit((q) => { q.copy = {}; for (const t of q.texts) if (t.ck) t.text = t.orig; }));
     // one field for every title this template has, named for what it is
     const found = new Map();
     for (const t of [...p.texts].sort((a, b) => a.at - b.at)) if (t.ck && !found.has(t.ck)) found.set(t.ck, t);
@@ -329,7 +340,7 @@ export function createPanels(app) {
       hot('Words a line', cs.words, { min: 1, max: 8, set: (v) => { S.p.capStyle.words = Math.round(v); S.p.captions = groupWords(S.p.captions.flatMap((l) => l.words), Math.round(v)); } }),
       hot('Sync offset', cs.offset, { min: -5, max: 5, step: 0.02, digits: 2, unit: ' s', set: (v) => (S.p.capStyle.offset = v) }),
       seg('Capitals', cs.upper, [[true, 'On'], [false, 'Off']], (v) => (S.p.capStyle.upper = v)),
-      seg('Accent', cs.accent || '', [['', 'Style default'], ['#ffe14d', 'Yellow'], ['#e8473f', 'Red'], ['#4b9cf5', 'Blue'], ['#3fbf6a', 'Green'], ['#ffffff', 'White']], (v) => { S.p.capStyle.accent = v || undefined; S.p.capStyle.userAccent = !!v; }));
+      seg('Accent', cs.accent || '', [['', 'Style default'], ['#ffe14d', 'Yellow'], ['#e8473f', 'Red'], ['#3fbf6a', 'Green'], ['#ffffff', 'White']], (v) => { S.p.capStyle.accent = v || undefined; S.p.capStyle.userAccent = !!v; }));
 
     const list = section('Lines', String(p.captions.length));
     for (const l of p.captions) {
@@ -473,6 +484,6 @@ export function createPanels(app) {
   function render() { if (!S.track) return; beatcard(); bin(); templates(); props(); captions(); $('#snapStep').value = String(S.p.snap); }
   let lastLine = null;
   function tick() { const t = app.startSec() + S.playhead * app.spb() - S.p.capStyle.offset, l = S.p.captions.find((q) => t >= q.s && t < q.e)?.id || null; if (l !== lastLine) { lastLine = l; document.querySelectorAll('.capline').forEach((r) => r.classList.toggle('on', r.dataset.line === l)); } }
-  const unfold = (title) => { folded.delete(title); saveFolded(); render(); };
-  return { render, tick, showTab, importLyrics, unfold };
+  const unfold = (title) => { folded.delete(title); folded.add('+' + title); saveFolded(); document.activeElement?.blur(); render(); document.querySelector(`#props [data-sec="${title}"]`)?.scrollIntoView({ block: 'start' }); };
+  return { render, tick, showTab, importLyrics, unfold, setLength: (n) => setSection(S.p.startBar, n, false, null), renderProps: props };
 }

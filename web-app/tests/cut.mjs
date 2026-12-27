@@ -76,7 +76,7 @@ await ctx.route('**/src/cut/lyrics.worker.js', (r) => r.fulfill({ contentType: '
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
-page.on('response', (r) => { if (r.status() >= 400 && !/akira|synkopy|favicon/i.test(r.url())) errors.push(r.status() + ' ' + r.url()); });
+page.on('response', (r) => { if (r.status() >= 400 && !/akira|synkopy|panchang|favicon/i.test(r.url())) errors.push(r.status() + ' ' + r.url()); });
 page.on('dialog', (d) => d.accept());
 
 const ev = (fn, arg) => page.evaluate(fn, arg);

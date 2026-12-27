@@ -35,7 +35,7 @@ export function createMonitor(app) {
   function setGuide(k, v) { pref.guides[k] = v == null ? !pref.guides[k] : !!v; drawGuides(); save(); }
   $('#guidesBtn').addEventListener('click', (e) => { const m = $('#guideMenu'), open = m.hidden; m.hidden = !open; e.currentTarget.setAttribute('aria-expanded', String(open)); if (open) m.querySelector('input').focus(); });
   $('#guideMenu').addEventListener('change', (e) => { const k = e.target.dataset.g; if (k) setGuide(k, e.target.checked); });
-  document.addEventListener('click', (e) => { if (!e.target.closest('#guideMenu,#guidesBtn')) { $('#guideMenu').hidden = true; $('#guidesBtn').setAttribute('aria-expanded', 'false'); } });
+  document.addEventListener('click', (e) => { if ($('#guideMenu') && !e.target.closest('#guideMenu,#guidesBtn')) { $('#guideMenu').hidden = true; $('#guidesBtn').setAttribute('aria-expanded', 'false'); } });
   $('#guideMenu').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#guideMenu').hidden = true; $('#guidesBtn').focus(); } });
   drawGuides();
 
