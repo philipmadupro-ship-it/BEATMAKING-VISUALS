@@ -109,6 +109,7 @@ input[type=color]{width:44px;height:24px;background:none;border:1px solid var(--
 .tools button{display:grid;place-items:center;padding:0;width:26px;height:26px;border:0;border-radius:8px;background:none;cursor:pointer;color:var(--mut);font-weight:700}.tools button:hover{color:#fff}.tools button[aria-pressed=true]{background:var(--on);color:#fff}
 .tl-labels{border-right:1px solid var(--line);padding-top:34px}
 .lab{position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 6px;border-bottom:1px solid var(--line);color:var(--mut);font:500 10px/1 var(--mono);text-transform:uppercase;letter-spacing:.1em}
+.lab.cue{font-size:9px;letter-spacing:.06em}
 .lab.cue span{display:flex;gap:4px}.lab.cue button:hover{color:#fff}
 .lab button{background:none;border:0;cursor:pointer;color:var(--mut);padding:0}.lab button[data-hide][aria-pressed=false]{color:var(--faint);text-decoration:line-through}
 .lab .rs{position:absolute;left:0;right:0;bottom:-2px;height:5px;cursor:ns-resize;z-index:1;touch-action:none}.lab .rs:hover{background:var(--edge2)}

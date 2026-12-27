@@ -170,7 +170,7 @@ export function createTimeline(app) {
       const x = b * z() - x0; if (x < -30 || x > w + 30) continue;
       const bar = b % 4 === 0; if (!bar && z() < 12) continue;
       g.fillStyle = bar ? '#9a9a9a' : '#4a4a4a'; g.fillRect(x, bar ? 22 : 28, 1, bar ? 12 : 6);
-      if (bar && (z() > 9 || b % 16 === 0)) { g.fillStyle = '#9a9a9a'; g.fillText(String(S.p.startBar + b / 4 + 1), x + 3, 22); }
+      if (bar && (z() > 9 || b % 16 === 0)) { g.fillStyle = '#9a9a9a'; g.fillText(String(b / 4 + 1), x + 3, 22); }
     }
     for (const m of markers()) { const x = m.b * z() - x0; g.fillStyle = '#c8a84b'; g.beginPath(); g.moveTo(x - 5, 12); g.lineTo(x + 5, 12); g.lineTo(x, 20); g.fill(); g.fillRect(x, 12, 1, 22); }
   }
