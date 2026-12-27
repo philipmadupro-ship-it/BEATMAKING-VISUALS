@@ -2,7 +2,7 @@
 //   { stage, preset, seed, preroll, base: {path: value}, tags: {deep tag overrides}, tracks: {path: {kind, keys}}, covers: {slot: id} }
 // The sheet is the studio's generated sheet with those overrides on top. Key times are beats from the section start.
 import { generateSheet } from '../cues/generate.js';
-import { parseSheet, serializeSheet, defaultEase, mergeDeep, flattenTags, newId } from '../cues/schema.js';
+import { parseSheet, serializeSheet, defaultEase, laneOf, mergeDeep, flattenTags, newId } from '../cues/schema.js';
 import { DEFAULT_TAGS } from '../v8/tags.js';
 import { UFX_PATHS } from '../v8/usereffects.js';
 
@@ -15,6 +15,8 @@ export const CUE_KIND = { 'camera.shot': 'shot', 'term.line': 'clip', 'text.cue'
 export const look = (src) => (String(src).startsWith('look:') ? String(src).slice(5) : null);
 export const opts = (p) => p.lk || {};
 
+/** Lane switches set in the keyframe timeline (mute, solo, lock, target, lane height). */
+const flagsOf = (t) => Object.fromEntries(['mute', 'lock', 'solo', 'target', 'h'].filter((f) => t[f]).map((f) => [f, t[f]]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const meta = (lk, title, spb) => ({ title, seed: lk.seed ?? 'cut', spb });
 const generated = (lk, { bars, labels, look: l, aspect, title, spb }) =>
@@ -25,7 +27,7 @@ export function buildSheet(lk, ctx) {
   const g = generated(lk, ctx);
   for (const [path, t] of Object.entries(lk.tracks || {})) {
     const i = g.tracks.findIndex((q) => q.path === path);
-    const next = { id: newId('t'), path, kind: t.kind, lane: i >= 0 ? g.tracks[i].lane : 'fx', auto: false, keys: t.keys.map((k) => ({ ...k, id: newId(), ease: k.ease || defaultEase(t.kind) })) };
+    const next = { id: newId('t'), path, kind: t.kind, lane: i >= 0 ? g.tracks[i].lane : laneOf(path), ...flagsOf(t), auto: false, keys: t.keys.map((k) => ({ ...k, id: newId(), ease: k.ease || defaultEase(t.kind) })) };
     if (i >= 0) g.tracks[i] = next; else g.tracks.push(next);
   }
   // a constant override of an animated property replaces its track (an un-edited auto track would win over the base value)
@@ -43,10 +45,11 @@ export function fromSheet(doc, lk, ctx) {
   const sheet = parseSheet(doc), gen = generated(lk, ctx), base = {}, tracks = {};
   for (const [path, v] of Object.entries(sheet.base)) if (JSON.stringify(gen.base[path]) !== JSON.stringify(v)) base[path] = v;
   for (const t of sheet.tracks) {
-    if (t.auto || t.path === 'look' || t.path === 'stage') continue;
+    const flags = flagsOf(t);
+    if ((t.auto && !Object.keys(flags).length) || t.path === 'look' || t.path === 'stage') continue;
     const keys = t.keys.map(({ id, ...k }) => k);
-    if (keys.length === 1 && keys[0].b === 0 && !['clip', 'event'].includes(t.kind)) base[t.path] = keys[0].v;
-    else tracks[t.path] = { kind: t.kind, keys };
+    if (keys.length === 1 && keys[0].b === 0 && !['clip', 'event'].includes(t.kind) && !Object.keys(flags).length && !keys[0].ty) base[t.path] = keys[0].v;
+    else tracks[t.path] = { kind: t.kind, keys, ...flags };
   }
   return { base, tags: clone(sheet.tags || {}), tracks };
 }

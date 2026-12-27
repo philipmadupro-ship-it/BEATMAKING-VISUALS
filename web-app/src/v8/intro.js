@@ -17,6 +17,7 @@
 // Deterministic: draw(t) is a pure function of t, the sheet and the clip data (no state between frames except caches).
 import { clamp, lerp, hexRgb, FONT } from './core.js';
 import { LAYOUT, HERO } from './layout.js';
+import { OPENING_STYLES, OPENING_EVENTS, drawOpening } from './openings.js';
 
 export const INTRO_DISPLAY = FONT.display, INTRO_UI = FONT.ui;   // the shell's font tokens; drop the brand files in assets/fonts to swap
 export const COVER_N = 5, TW = 600, TH = 738;   // card texture: square cover (TW) + caption plate (TH - TW)
@@ -42,7 +43,7 @@ export function coverTarget(L, look, aspect) {
     const x0 = R.loud[0] + R.loud[2] + GAP_CARD, x1 = R.stereo[0] - GAP_CARD, y0 = Math.max(R.loud[1], R.stereo[1]), y1 = Math.min(R.loud[1] + R.loud[3], R.stereo[1] + R.stereo[3]);
     return [x0, y0, x1 - x0, y1 - y0];
   }
-  const h = HERO[aspect] || HERO['916'], sz = h.logoW * 1.25; return [h.cx - sz / 2, h.cy - sz / 2, sz, sz];
+  const h = HERO[aspect] || HERO['916'], sz = h.logoW * 1.25, [fw, fh] = aspect === '169' ? [1920, 1080] : [1080, 1920]; return [(fw - sz) / 2, (fh - sz) / 2, sz, sz];
 }
 /**
  * The cover card's scrim, ONE function for the lab's card and the intro's last push frames (so the match cut is the same picture):
@@ -207,6 +208,8 @@ export function createIntro(L, A = {}) {
     return A * (tau - Math.sin(Math.PI * tau) / Math.PI);
   }
   function draw(c, t, o) {
+    const style = o.V('intro.style', 'flow');
+    if (OPENING_STYLES.includes(style)) { drawOpening(style, c, t, o, { L, D, rr, coverCanvas, streak }); return; }
     const { S, V, W, H, ev } = o, g = geom(W, H), b = t / BEAT, f = Math.max(0, fidx(t)), kick0 = t < 0 ? 0 : kickEnv[f] || 0;   // v19.3: t < 0 = the silent pre-roll browse
     const title = o.tag('intro.title') || D.title, credit = o.tag('intro.credit') || 'prod. @uche2crazy', names = o.tag('intro.cards');
     const pos = V('intro.index', 0), push = clamp(V('intro.push', 0)), kick = kick0 * (1 - push);   // the kick punch dies out as the push lands (exact match cut)
@@ -358,6 +361,8 @@ export function createIntro(L, A = {}) {
   /** Events for the sync test / the timeline (beats): the enter, the selection steps, the hard cut into the lab, the dolly-out landing. */
   function events(ev) {
     const out = [], ib = beats(ev); if (!ib) return out;
+    const style = ev.value('intro.style', 0, 'flow');
+    if (OPENING_STYLES.includes(style)) { for (const [bb, what] of OPENING_EVENTS[style]) if (bb < ib) out.push([bb, `opening: ${what}`]); }
     const et = ev.tracksOf('intro.enter')[0]; if (et && et.keys.length > 1) out.push([et.keys[et.keys.length - 1].b, 'intro enter lands (cards fanned, player in place)']);
     out.push([ib, 'intro → lab hard cut']);
     const sk = selectKey(ev, ib); if (sk && sk.key.v) for (let q = 0; q < 4; q++) out.push([sk.key.b + q * U.t32, `intro select bracket step ${q + 1}`]);

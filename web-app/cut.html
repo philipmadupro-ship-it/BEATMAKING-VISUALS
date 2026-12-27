@@ -12,10 +12,12 @@
   <input id="title" aria-label="Sequence name" spellcheck="false">
   <span class="status" id="status" role="status">Loading…</span>
   <span class="spacer"></span>
+  <button class="btn" id="palBtn" title="Every command and property (Ctrl/Cmd+Shift+K or /)">Search</button>
+  <button class="btn" id="projBtn" title="Save, open, duplicate, project files (Ctrl/Cmd+S saves)">Projects</button>
   <label class="btn" for="pick">Import</label><input type="file" id="pick" multiple hidden accept="video/*,image/*,audio/*,.mov,.mkv,.m4a,.wav,.mp3,.flac">
   <button class="btn" id="undo" title="Undo (Ctrl/Cmd+Z)">Undo</button>
   <button class="btn" id="redo" title="Redo (Shift+Ctrl/Cmd+Z)">Redo</button>
-  <button class="btn" id="newSeq" title="Clear the timeline and the project bin">New</button>
+  <button class="btn" id="newSeq" title="Start a new project (asks to save this one first)">New</button>
   <a class="btn" id="studioBtn" href="index.html">Open in Studio</a><button class="btn primary" id="export">Export</button>
 </header>
 
@@ -61,8 +63,9 @@
   <section class="panel" id="timeline" aria-label="Timeline">
     <div class="tl-head">
       <span class="tc blue big" id="tlTc">00:00:00</span><span class="bars" id="tlBars">1.1</span>
+      <span class="tl-view" role="group" aria-label="Timeline view"><button class="btn small" id="clipsBtn" aria-pressed="true" title="Clips, titles and audio">Clips</button><button class="btn small" id="keysBtn" aria-pressed="false" title="Keyframes: animate any property">Keys</button></span>
       <button class="btn small" id="snapBtn" aria-pressed="true" title="Snap (S)">Snap</button>
-      <select id="snapStep" aria-label="Snap step"><option value="4">Bar</option><option value="1" selected>Beat</option><option value="0.5">1/2 beat</option><option value="0.25">1/4 beat</option></select>
+      <select id="snapStep" aria-label="Snap step"><option value="4">Bar</option><option value="1" selected>Beat</option><option value="0.5">1/2 beat</option><option value="0.25">1/16</option></select>
       <button class="btn small" id="splitBtn" title="Split at the playhead (Ctrl/Cmd+K)">Split</button>
       <button class="btn small" id="delBtn" title="Delete (Del). Shift+Del closes the gap">Delete</button>
       <span class="tl-marks"><button class="btn small" id="markPrev" title="Previous marker (Shift+[)" aria-label="Previous marker"><svg class="ic" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button><button class="btn small" id="markBtn" title="Add a marker at the playhead (M)">Marker</button><button class="btn small" id="markNext" title="Next marker (Shift+])" aria-label="Next marker"><svg class="ic" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button></span>

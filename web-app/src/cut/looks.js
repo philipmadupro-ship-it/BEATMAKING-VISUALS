@@ -14,6 +14,18 @@ export { PRE_S };
 export function createLooks(get, onReady) {
   const app = { store: { session: {}, project: {} }, assets: null };
   app.clip = createClipManager(app);
+  // v21 metadata overrides (project.meta), applied to the film data the way the studio's Meta tab does
+  const film0 = app.clip.film;
+  app.clip.film = (e, aspect) => {
+    if (e?.D) {
+      const D = e.D, m = app.store.project.meta || {};
+      if (!D.__orig) Object.defineProperty(D, '__orig', { value: { fileInfo: { ...(D.fileInfo || {}) }, duration: D.song.duration }, enumerable: false });
+      const fi = { ...D.__orig.fileInfo }; if (m.bits != null) fi.bits = m.bits || null; if (m.sr) fi.sr = m.sr; if (m.bytes != null) fi.bytes = m.bytes;
+      D.fileInfo = fi; D.song.duration = m.duration || D.__orig.duration;
+    }
+    return film0(e, aspect);
+  };
+  let info = {};
   const render = createRenderer(app), sheets = new Map(), surfaces = new Map(), registries = new Map();
   let loading = null, builtIn = null;
   const images = new Map(); // cover id -> decoded image (or a pending promise)
@@ -21,7 +33,7 @@ export function createLooks(get, onReady) {
   function sync() {
     const { project: p, track, buffer, inT, outT } = get();
     app.store.session = { track, buffer };
-    app.store.project = { inT, outT, title: p.title, key: p.key || track.key, aspect: p.aspect === '169' ? '169' : '916', export: { loudness: -14 }, producer: p.handle };
+    app.store.project = { inT, outT, title: p.title, key: p.key || track.key, aspect: p.aspect === '169' ? '169' : '916', export: { loudness: -14 }, producer: p.handle, meta: p.meta || {} };
     return app.store.project;
   }
   function entry() { const p = sync(); return app.clip.entry(p.inT, p.outT, { onReady }); }
@@ -84,11 +96,15 @@ export function createLooks(get, onReady) {
       const size = `${W}x${H}|${p.aspect}`;
       let surf = surfaces.get(size);
       if (!surf) { const w = p.aspect === '916' ? Math.round(H * 9 / 16) : W; surf = makeSurface(w, p.aspect === '916' ? H : Math.round(w * 9 / 16)); surfaces.set(size, surf); }
-      const one = (t, s, info) => render(t, s, { ...p, look, stage: lk.stage || 'nigredo' }, get().track, { entry: e, sheet, tags: { ...tagsOf(lk) }, fps: blur?.fps || 30, preroll: lk.preroll ? PRE_S : 0, ...(info ? { info } : {}) });
+      const one = (t, s, inf) => render(t, s, { ...p, look, stage: lk.stage || 'nigredo' }, get().track, { entry: e, sheet, tags: { ...tagsOf(lk) }, fps: blur?.fps || 30, preroll: lk.preroll ? PRE_S : 0, info: inf || (info = {}) });
       // motion blur (export only): the studio's own shutter pass, on the look's frames
       return blur ? blur.pass(one, p.inT + sec, surf, blur.fps, blur.shutter) : one(p.inT + sec, surf);
     },
     defaults: DEFAULT_TAGS,
+    /** The clip entry of the section (studio modules ask for `app.clip.current()`). */
+    entry: () => (app.assets ? entry() : null),
+    /** What the last preview frame reported (camera position, look). */
+    info: () => info,
     /** The film a look draws with (it knows its own click and typing moments); draw one frame first. */
     film() { return app.assets ? app.clip.film(entry(), app.store.project.aspect) : null; },
   };

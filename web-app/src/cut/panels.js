@@ -28,8 +28,8 @@ function section(title, note = '', reset = null, closed = false) {
   return el;
 }
 // the jump row above the properties: each tab shows its groups only
-const TABS = [['look', 'Look'], ['camera', 'Camera'], ['text', 'Text'], ['colour', 'Colour'], ['layers', 'Layers'], ['audio', 'Audio'], ['export', 'Export'], ['all', 'All']];
-const TAB_OF = { Look: 'look', Intro: 'look', Covers: 'look', Sequence: 'look', Markers: 'look', Camera: 'camera', Text: 'text', Words: 'text', Titles: 'text', Colours: 'colour', Colour: 'colour', Layers: 'layers', Audio: 'audio', Export: 'export' };
+const TABS = [['look', 'Look'], ['camera', 'Camera'], ['text', 'Text'], ['colour', 'Colour'], ['layers', 'Layers'], ['audio', 'Audio'], ['export', 'Export'], ['project', 'Project'], ['all', 'All']];
+const TAB_OF = { Look: 'look', Intro: 'look', Covers: 'look', Sequence: 'look', Markers: 'look', Camera: 'camera', Text: 'text', Words: 'text', Titles: 'text', Colours: 'colour', Colour: 'colour', Layers: 'layers', Audio: 'audio', Export: 'export', Presets: 'look', Voice: 'audio', 'Video layer': 'layers', Metadata: 'project', 'Post text': 'project', Batch: 'project', Files: 'project', History: 'project' };
 const COLOURS = [['#ffffff', 'White'], ['#ffe14d', 'Yellow'], ['#e8473f', 'Red'], ['#101010', 'Black']];
 
 export function createPanels(app) {
@@ -70,6 +70,17 @@ export function createPanels(app) {
   const row = (...kids) => { const r = h('<div class="row"></div>'); r.append(...kids); return r; };
   const filePick = (label, accept, fn) => { const l = h(`<label class="btn small">${label}<input type="file" accept="${accept}" hidden></label>`); l.firstElementChild.onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) Promise.resolve(fn(f)).catch((err) => app.status(err.message)); }; return l; };
 
+  // tap tempo, as in the studio: four taps or more, three seconds of silence starts again
+  let taps = [];
+  function tapButton() {
+    const b = button('Tap', () => {
+      const n = performance.now(); taps = taps.filter((x) => n - x < 3000); taps.push(n);
+      if (taps.length >= 4) app.setBpm(Math.round(60000 / ((taps[taps.length - 1] - taps[0]) / (taps.length - 1)) * 2) / 2);
+      else app.status(`Keep tapping the beat: ${taps.length} of 4`);
+    });
+    b.title = 'Tap the tempo (four taps or more)'; return b;
+  }
+
   // ---- project bin
   function beatcard() {
     const box = $('#beatcard'), tr = S.track, drops = dropStarts(tr.song).length; box.innerHTML = '';
@@ -88,7 +99,7 @@ export function createPanels(app) {
     key.lastElementChild.onchange = (e) => { e.target.blur(); app.setKey(e.target.value); };
     key.lastElementChild.onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
     const nudge = (label, title, sec) => { const b = button(label, () => app.nudgeT0(sec)); b.title = title; b.setAttribute('aria-label', title); return b; };
-    box.append(cv, row(bpm, button('÷2', () => app.setBpm(tr.bpm / 2)), button('×2', () => app.setBpm(tr.bpm * 2)), key),
+    box.append(cv, row(bpm, button('÷2', () => app.setBpm(tr.bpm / 2)), button('×2', () => app.setBpm(tr.bpm * 2)), tapButton(), key),
       row(h('<span class="mut">Bar 1</span>'), nudge('◂ beat', 'Bar 1 one beat earlier', -tr.spb), nudge('beat ▸', 'Bar 1 one beat later', tr.spb), nudge('−10 ms', 'Bar 1 10 ms earlier', -0.01), nudge('+10 ms', 'Bar 1 10 ms later', 0.01)),
       row(filePick('Replace beat', 'audio/*', (f) => app.setBeat(f))));
   }
@@ -169,20 +180,25 @@ export function createPanels(app) {
   // ---- properties
   function props() {
     const box = $('#props'); if (box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
-    const top = box.scrollTop; box.innerHTML = '';
+    const top = box.scrollTop;
+    app.extras?.park();
+    // the Keys view edits keys, so Properties is the studio's inspector
+    if (app.keys?.on) { if (!box.contains(app.keys.insp)) { box.innerHTML = ''; box.append(app.keys.insp); } app.sx.inspector.show(); box.scrollTop = top; return; }
+    box.innerHTML = '';
     if (cueInsp.active()) { cueInsp.render(box); box.scrollTop = top; return; }
     const lookId = lookPanel.active(), one = lookId && S.p.clips.filter((c) => S.sel.has(c.id));
     if (lookId) {
       if (one.length) box.append(row(button('Delete clip', () => app.timeline.remove(false))));
       lookPanel.render(box, lookId);
       if (!one.length) sequenceProps(box);
+      app.extras?.render(box, section, lookId);
       tabs(box);
       box.scrollTop = top; return;
     }
     const clips = S.p.clips.filter((c) => S.sel.has(c.id)), text = S.p.texts.find((t) => S.sel.has(t.id));
     if (clips.length) clipProps(box, clips);
     else if (text) textProps(box, text);
-    else { sequenceProps(box); out.audio(box); out.exportSection(box); tabs(box); }
+    else { sequenceProps(box); out.audio(box); out.exportSection(box); app.extras?.render(box, section, null); tabs(box); }
     box.scrollTop = top;
   }
   function clipProps(box, clips) {

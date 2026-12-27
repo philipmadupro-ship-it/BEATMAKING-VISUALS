@@ -1,5 +1,4 @@
-// Audio, Export, markers and the Review: what the studio's Export tab offers that Cut can do itself, and a plain
-// "In Studio" button (the existing hand-off) for what it cannot.
+// Audio, Export, markers and the Review. (The studio's voice lab, batch queue, files and video layer are in extras.js.)
 import { timecode } from './timeline.js';
 import { icon } from './icons.js';
 
@@ -13,10 +12,10 @@ export function createOutPanel(app, ui) {
   const hint = (t) => h(`<p class="phint">${esc(t)}</p>`);
   const select = (label, value, options, fn) => { const r = h(`<div class="prop"><label>${label}</label><select aria-label="${label}">${options.map(([v, n]) => `<option value="${v}"${String(v) === String(value) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`); r.lastElementChild.onchange = (e) => { const v = options[e.target.selectedIndex][0]; e.target.blur(); fn(v); }; return r; };
   const toggle = (label, on, fn, tip = '') => { const r = h(`<div class="prop"><label>${label}</label><label class="sw"><input type="checkbox" role="switch" aria-label="${label}"${on ? ' checked' : ''}><i></i></label></div>`); r.querySelector('input').onchange = (e) => { const v = e.target.checked; e.target.blur(); fn(v); }; const f = document.createDocumentFragment(); f.append(r); if (tip) f.append(hint(tip)); return f; };
-  /** Something only the studio can do: say what, and hand the project over. */
-  function inStudio(what) {
+  /** A pointer from a group of settings to the Keys view, where the same things change over time. */
+  function inKeys(what) {
     const r = h(`<div class="studio-only"><span>${esc(what)}</span></div>`);
-    r.append(button('In Studio', () => app.openStudio())); return r;
+    r.append(button('Open Keys', () => app.openKeys())); return r;
   }
 
   function audio(box) {
@@ -28,8 +27,7 @@ export function createOutPanel(app, ui) {
     if (S.voiceTag) sec.append(hot('Every', e.voiceEvery || 25, { min: 5, max: 120, unit: ' s', set: (v) => { S.p.ex = { ...(S.p.ex || {}), voiceEvery: Math.round(v) }; } }));
     sec.append(toggle('UI click sounds', e.clicks !== false, (v) => setEx({ clicks: v }), 'Mouse clicks on the U2C Player.'),
       toggle('Keyboard taps', e.keys !== false, (v) => setEx({ keys: v }), 'Typing sounds under the words the player types.'),
-      toggle('Lab sounds', e.labSfx !== false, (v) => setEx({ labSfx: v }), 'Room tone, stove and glass under the click-to-play intro.'),
-      inStudio('Voice lab, intro voice take, your recorded lab sounds'));
+      toggle('Lab sounds', e.labSfx !== false, (v) => setEx({ labSfx: v }), 'Room tone, stove and glass under the click-to-play intro.'));
     box.append(sec);
   }
 
@@ -54,8 +52,7 @@ export function createOutPanel(app, ui) {
     sec.append(toggle('Draft', !!e.draft, (v) => setEx({ draft: v }), 'Smaller and faster, for a check.'),
       toggle('Motion blur', e.mblur !== false, (v) => setEx({ mblur: v }), 'On the U2C looks, in the exported file. Slower to render.'));
     if (e.mblur !== false) sec.append(hot('Shutter', e.shutter ?? 0.5, { min: 0.1, max: 1, step: 0.05, digits: 2, set: (v) => { S.p.ex = { ...(S.p.ex || {}), shutter: +v.toFixed(2) }; } }));
-    sec.append(row(button('Review', () => app.review()), button('Export video', () => app.exportTemplates([null]), 'primary')),
-      inStudio('Batch queue, cue sheet file, video layer'));
+    sec.append(row(button('Review', () => app.review()), button('Export video', () => app.exportTemplates([null]), 'primary')));
     box.append(sec);
   }
 
@@ -73,5 +70,5 @@ export function createOutPanel(app, ui) {
     sec.append(row(button('Add marker at playhead', () => app.addMarker())));
     box.append(sec);
   }
-  return { audio, exportSection, markers, inStudio };
+  return { audio, exportSection, markers, inKeys };
 }

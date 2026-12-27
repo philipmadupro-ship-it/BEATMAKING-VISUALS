@@ -25,13 +25,20 @@ import { sendToStudio, takeHandoff } from './handoff.js';
 import { createTimeline } from './timeline.js';
 import { createPanels } from './panels.js';
 import { icon } from './icons.js';
+import { createStudioKit, loadStudioCss } from './studiokit.js';
+import { createKeysView } from './keysview.js';
+import { createExtras } from './extras.js';
+import { createProjects } from './projects.js';
+import { createViewer } from './viewer.js';
+import { createPalette } from './palette.js';
+import { VOICE_ATS } from '../v8/tags.js';
 import { mixUiSounds } from '../export/uisounds.js';
 import { measure } from '../export/audio.js';
 
 const $ = (s) => document.querySelector(s);
 const FPS = 30, db = kv('u2c-cut');
 const clock = createClock();
-const S = { p: M.newProject(), track: null, buffer: null, beat: null, vocal: null, voiceTag: null, media: [], coverFiles: {}, introAt: null, sel: new Set(), tool: 'v', zoom: 28, snapOn: true, playhead: 0, hits: [], base: null };
+const S = { p: M.newProject(), track: null, buffer: null, beat: null, vocal: null, voiceTag: null, media: [], coverFiles: {}, introAt: null, sel: new Set(), tool: 'v', zoom: 28, snapOn: true, playhead: 0, hits: [], base: null, voiceTake: null, sfx: {}, videoFile: null };
 // "edited" lives in the project, so undo and reload bring it back with the timeline it describes
 Object.defineProperty(S, 'edited', { get: () => !!S.p.edited, set: (v) => { S.p.edited = v; } });
 const app = { S, M, clock, TEMPLATES };
@@ -49,21 +56,44 @@ app.mediaById = (id) => S.media.find((m) => m.id === id);
 // ---- history: the project object is the only undoable thing
 let past = [], future = [], pending = null;
 app.begin = () => { if (pending == null) pending = JSON.stringify(S.p); };
-app.commit = () => { if (pending != null && pending !== JSON.stringify(S.p)) { past.push(pending); if (past.length > 200) past.shift(); future = []; S.edited = true; } pending = null; app.changed(); };
+let names = [], redoNames = [];
+app.commit = (label) => { if (pending != null && pending !== JSON.stringify(S.p)) { past.push(pending); names.push(label || describe(JSON.parse(pending), S.p)); if (past.length > 200) { past.shift(); names.shift(); } future = []; redoNames = []; S.edited = true; } pending = null; app.changed(); };
+app.history = () => ({ past: names, future: [...redoNames].reverse() });
+/** Walk `steps` through the history: negative undoes, positive redoes. */
+app.jump = (steps) => { for (let i = 0; i < Math.abs(steps); i++) (steps < 0 ? app.undo : app.redo)(); };
 app.canUndo = () => past.length > 0;
-app.edit = (fn) => { app.begin(); fn(S.p); app.commit(); };
+app.edit = (fn, label) => { app.begin(); fn(S.p); app.commit(label); };
 // undo keeps the selection (ids that no longer exist simply match nothing), so the properties stay on what you were editing
-app.undo = () => { if (!past.length) return; future.push(JSON.stringify(S.p)); S.p = JSON.parse(past.pop()); pending = null; app.changed(); };
-app.redo = () => { if (!future.length) return; past.push(JSON.stringify(S.p)); S.p = JSON.parse(future.pop()); pending = null; app.changed(); };
+app.undo = () => { if (!past.length) return; redoNames.push(names.pop()); future.push(JSON.stringify(S.p)); S.p = JSON.parse(past.pop()); pending = null; app.changed(); };
+app.redo = () => { if (!future.length) return; names.push(redoNames.pop()); past.push(JSON.stringify(S.p)); S.p = JSON.parse(future.pop()); pending = null; app.changed(); };
 
 let saveT = 0;
 const save = () => { clearTimeout(saveT); saveT = 0; db.put('project', { p: S.p }); };
-const persist = () => { clearTimeout(saveT); saveT = setTimeout(save, 250); };
+const persist = () => { if (replacing) return; clearTimeout(saveT); saveT = setTimeout(save, 250); };
 addEventListener('pagehide', () => { if (saveT) save(); });
-const persistFiles = () => db.put('files', { voiceTag: S.voiceTag && { blob: S.voiceTag.blob, name: S.voiceTag.name }, covers: S.coverFiles, media: S.media.map(({ url, ...m }) => m), beat: S.beat, vocal: S.vocal && { blob: S.vocal.blob, name: S.vocal.name, offset: S.vocal.offset, volume: S.vocal.volume } })
+const persistFiles = () => replacing ? Promise.resolve(true) : db.put('files', { voiceTake: S.voiceTake, sfx: S.sfx, videoFile: S.videoFile, voiceTag: S.voiceTag && { blob: S.voiceTag.blob, name: S.voiceTag.name }, covers: S.coverFiles, media: S.media.map(({ url, ...m }) => m), beat: S.beat, vocal: S.vocal && { blob: S.vocal.blob, name: S.vocal.name, offset: S.vocal.offset, volume: S.vocal.volume } })
   .then((ok) => { if (!ok) status('This browser could not store the files. They will be gone after a reload.'); });
 app.persistFiles = persistFiles;
-app.changed = () => { syncProject(); persist(); timeline.render(); panels.render(); draw(); refreshAudio(); $('#title').value === S.p.title || document.activeElement === $('#title') || ($('#title').value = S.p.title); };
+// opening or starting a project writes storage and reloads; nothing still pending may overwrite it
+let replacing = false;
+app.replaceStored = async (project, files) => { replacing = true; clearTimeout(saveT); saveT = 0; return (await db.put('project', project)) && (await db.put('files', files)); };
+app.clearStored = async () => { replacing = true; clearTimeout(saveT); saveT = 0; await db.del('project'); await db.del('files'); };
+/** A short name for one undo step, from what changed. */
+function describe(a, b) {
+  const diff = (k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]);
+  const list = (k, one) => { const x = a[k] || [], y = b[k] || []; return y.length > x.length ? `add ${one}` : y.length < x.length ? `delete ${one}` : `change ${one}`; };
+  if (diff('template')) return `template ${b.template}`;
+  if (diff('bpm') || diff('t0')) return 'beat grid';
+  if (diff('startBar') || diff('bars')) return 'section';
+  if (diff('aspect')) return 'format';
+  if (diff('title')) return 'title';
+  if (diff('clips')) return list('clips', 'clip');
+  if (diff('texts')) return list('texts', 'text');
+  if (diff('markers')) return list('markers', 'marker');
+  if (diff('lk')) { const k = Object.keys({ ...a.lk, ...b.lk }).find((q) => JSON.stringify(a.lk?.[q]) !== JSON.stringify(b.lk?.[q])); return `look ${k === 'base' || k === 'tracks' ? Object.keys({ ...a.lk?.[k], ...b.lk?.[k] }).find((q) => JSON.stringify(a.lk?.[k]?.[q]) !== JSON.stringify(b.lk?.[k]?.[q])) || k : k}`; }
+  return Object.keys(b).find(diff) || 'edit';
+}
+app.changed = () => { syncProject(); app.sx?.sync(); persist(); timeline.render(); panels.render(); draw(); app.viewer?.refresh(); refreshAudio(); $('#title').value === S.p.title || document.activeElement === $('#title') || ($('#title').value = S.p.title); };
 
 /** Bar 1 is a phase: any downbeat describes the same grid, so keep it inside the first bar. */
 const inBar = (t, bpm) => ((t % (240 / bpm)) + 240 / bpm) % (240 / bpm);
@@ -194,7 +224,8 @@ app.setBeat = async (file, restore = false) => {
     for (const t of S.p.texts) if (t.text === old) t.text = meta.title;
     app.clampToSection(S.p);
     persistFiles();
-    if (!S.edited) { pending = null; app.applyTemplate(S.p.template); } else app.commit();
+    if (!S.edited) { pending = null; app.applyTemplate(S.p.template); } else app.commit('new beat');
+    app.looks.ready().then(() => app.extras?.applyDefaultPreset()).catch(() => {});
   }
   status(`${meta.title} · ${Math.round(S.track.bpm * 10) / 10} BPM · ${app.key()}`);
 };
@@ -268,13 +299,13 @@ function refreshAudio() {
   mixing = job;
   return job;
 }
-const startAudio = (sec) => clock.playBuffer(mix, { offset: sec, loop: true, map: (x) => x, kind: 'loop' });
+const startAudio = (sec) => clock.playBuffer(mix, { offset: sec, loop: app.loopOn !== false, map: (x) => x, kind: 'loop' });
 
 // ---- playback
 app.seek = (beat) => {
   S.playhead = Math.max(0, Math.min(app.total() - 1e-3, beat)); S.introAt = null;
   if (clock.playing) startAudio(S.playhead * spb()); else clock.seek(S.playhead * spb());
-  draw(); timeline.playhead(); panels.tick();
+  draw(); timeline.playhead(); panels.tick(); app.grain?.(); app.viewer?.show();
 };
 app.toggle = async () => {
   if (clock.playing) { clock.pause(); S.playhead = clock.time() / spb(); for (const el of pool.values()) el.pause?.(); draw(); }
@@ -306,7 +337,7 @@ function syncVideos(b) {
   for (const v of pool.values()) if (!live.has(v) && !v.paused) v.pause();
 }
 
-const looks = createLooks(() => ({ project: S.p, track: S.track, buffer: S.buffer, inT: app.startSec(), outT: app.startSec() + app.dur(), coverFiles: S.coverFiles }), () => { app.thumbsDirty = true; draw(); panels.render(); timeline.render(); });
+const looks = createLooks(() => ({ project: S.p, track: S.track, buffer: S.buffer, inT: app.startSec(), outT: app.startSec() + app.dur(), coverFiles: S.coverFiles }), () => { app.thumbsDirty = true; app.sx?.sync(); draw(); panels.render(); timeline.render(); });
 app.looks = looks;
 
 // ---- look options (project.lk, see lookopts.js)
@@ -347,9 +378,10 @@ function layoutMonitor() {
 function draw() {
   if (!S.track || app.exporting) return;
   const a = M.ASPECTS[S.p.aspect];
-  if (view.width !== a.W / 2) { view.width = a.W / 2; view.height = a.H / 2; layoutMonitor(); }
+  if (view.width !== Math.round(a.W * app.res)) { view.width = Math.round(a.W * app.res); view.height = Math.round(a.H * app.res); layoutMonitor(); }
   if (work.width !== view.width || work.height !== view.height) { work.width = view.width; work.height = view.height; }
   syncVideos(S.playhead);
+  app.videoLayer?.sync(app.startSec() + S.playhead * spb());
   // hit boxes follow the playhead even while the picture waits, so a click never lands on a clip that is gone
   // the title being typed on the picture is hidden underneath its edit box
   const shown = app.editing ? { ...S.p, texts: S.p.texts.filter((t) => t.id !== app.editing) } : S.p;
@@ -359,6 +391,7 @@ function draw() {
   // a video that is still seeking has no frame yet: keep the last picture instead of flashing black
   if (!clock.playing && S.p.clips.some((c) => S.playhead >= c.at && S.playhead < c.at + c.len && app.mediaById(c.src)?.kind === 'video' && (element(c).seeking || element(c).readyState < 2))) return;
   vg.drawImage(work, 0, 0);
+  app.overlay?.(vg, env(element));
   const hit = S.sel.size === 1 && S.hits.find((h) => S.sel.has(h.id));
   if (hit && !clock.playing) {
     vg.strokeStyle = '#ffffff'; vg.lineWidth = 2; vg.strokeRect(...hit.box);
@@ -374,6 +407,7 @@ app.handles = (hit) => {
 app.draw = draw;
 function frameLoop() {
   requestAnimationFrame(frameLoop);
+  if (clock.playing && app.loopOn === false && mix && clock.time() >= mix.duration - 0.02) app.toggle();
   if (clock.playing && S.track) { S.playhead = Math.min(app.total() - 1e-3, clock.time() / spb()); draw(); timeline.playhead(); panels.tick(); }
 }
 clock.onChange((playing) => { $('#play').innerHTML = icon(playing ? 'pause' : 'play'); });
@@ -394,12 +428,14 @@ async function still(p, b, w, h, own) {
   return full;
 }
 
+app.still = still;
+
 /** The studio's Review, short: the key moments as they will export, and the checks that matter before you post. */
 app.review = async () => {
   const dlg = $('#dlg'); if (clock.playing) app.toggle();
   dlg.classList.add('wide');
-  dlg.innerHTML = '<h2>Review</h2><div class="rev" id="revFrames"><p class="hint">Drawing the key moments…</p></div><ul id="revChecks"></ul><div class="row" style="justify-content:flex-end;margin:10px 0 0"><button class="btn" id="revClose">Close</button><button class="btn primary" id="revExport">Export</button></div>';
-  dlg.querySelector('#revClose').onclick = () => dlg.close(); dlg.querySelector('#revExport').onclick = () => { dlg.close(); app.exportTemplates([null]); };
+  dlg.innerHTML = '<h2>Review</h2><div class="rev" id="revFrames"><p class="hint">Drawing the key moments…</p></div><ul id="revChecks"></ul><div class="row" style="justify-content:flex-end;margin:10px 0 0"><button class="btn" id="revWords">Edit words</button><button class="btn" id="revClose">Close</button><button class="btn primary" id="revExport">Export</button></div>';
+  dlg.querySelector('#revClose').onclick = () => dlg.close(); dlg.querySelector('#revWords').onclick = () => { dlg.close(); S.sel.clear(); panels.showTab('right', 'props'); app.changed(); $('#props [data-ptab="text"]')?.click(); }; dlg.querySelector('#revExport').onclick = () => { dlg.close(); app.exportTemplates([null]); };
   dlg.onclose = () => { dlg.classList.remove('wide'); dlg.onclose = null; };
   dlg.showModal();
   const p = S.p, a = M.ASPECTS[p.aspect], w = p.aspect === '169' ? 240 : 135, h = Math.round(w * a.H / a.W), total = app.total(), drop = dropBeat(S.track, p.startBar, p.bars);
@@ -461,7 +497,7 @@ app.render = async (project, { onProgress = () => {}, isCancelled = () => false,
     const player = opener && LK.look(opener.src) === 'player';
     if (pre || (player && (ex.clicks !== false || ex.keys !== false))) {
       looks.draw(LK.look(opener.src), -pre, 108, 192); // the film knows its click and typing moments once it has drawn
-      audio = await mixUiSounds(prepared.buffer, { PRE: pre, ex, look: LK.look(opener.src), film: looks.film(), ac: clock.ctx, tags: (path) => (path ? undefined : LK.tagsOf(LK.opts(project))) });
+      audio = await mixUiSounds(prepared.buffer, { PRE: pre, ex, look: LK.look(opener.src), film: looks.film(), ac: clock.ctx, media: { voice: S.voiceTake, sfx: S.sfx || {} }, tags: (path) => { if (path) return undefined; const t = LK.tagsOf(LK.opts(project)); return { ...t, voice: { ats: VOICE_ATS, ...t.voice } }; } });
       // the sounds sit on the mastered beat: hold the -1 dBTP ceiling
       const over = measure(audio).peakDb + 1;
       if (over > 0) { const k = Math.pow(10, -over / 20); for (let ch = 0; ch < audio.numberOfChannels; ch++) { const d = audio.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] *= k; } }
@@ -471,6 +507,7 @@ app.render = async (project, { onProgress = () => {}, isCancelled = () => false,
     const blur = ex.mblur !== false ? { pass: createBlur(), fps, shutter: ex.shutter ?? 0.5 } : null;
     const beforeFrame = async (t) => {
       const b = Math.max(0, t - pre) / spb(); sources.clear();
+      await app.videoLayer?.seek(app.startSec() + Math.max(0, t - pre), { inT: app.startSec() });
       for (const c of M.activeAt(project.clips, b)) {
         const m = app.mediaById(c.src); if (!m) continue;
         const k = m.id + c.lane + c.region; let el = els.get(k);
@@ -543,9 +580,13 @@ async function applyStudio(h) {
 }
 const timeline = createTimeline(app), panels = createPanels(app);
 app.timeline = timeline; app.panels = panels;
+app.sx = createStudioKit(app); app.keys = createKeysView(app, app.sx); app.extras = createExtras(app, app.sx); app.projects = createProjects(app);
+app.viewer = createViewer(app); app.palette = createPalette(app);
+$('#palBtn').onclick = () => app.palette.open();
+loadStudioCss().catch((e) => console.warn('[u2c] studio styles', e));
 async function boot() {
   const saved = await db.get('project'), files = await db.get('files'), back = await takeHandoff('studio');
-  S.coverFiles = files?.covers || {};
+  S.coverFiles = files?.covers || {}; S.voiceTake = files?.voiceTake || null; S.sfx = files?.sfx || {}; S.videoFile = files?.videoFile || null;
   if (saved) { S.p = { ...M.newProject(), ...saved.p }; if (saved.edited) S.edited = true; }
   for (const m of files?.media || []) S.media.push({ ...m, url: URL.createObjectURL(m.blob) });
   status('Analysing the beat…');
@@ -555,6 +596,7 @@ async function boot() {
   if (!saved) app.applyTemplate(S.media.length ? 'cookup' : 'look-player');
   if (back) await applyStudio(back);
   app.changed(); timeline.fit();
+  if (S.videoFile) app.looks.ready().then(() => app.extras.loadVideo(S.videoFile)).catch(() => {});
   if (back) status('Back from U2C Studio: beat and look settings carried over.');
   else if (!files?.beat) status('Demo beat loaded. Drop your beat and your footage anywhere.');
   document.documentElement.dataset.ready = '1';
@@ -571,7 +613,9 @@ addEventListener('drop', (e) => { e.preventDefault(); depth = 0; dz.hidden = tru
 $('#pick').addEventListener('change', (e) => { app.importFiles([...e.target.files]); e.target.value = ''; });
 $('#undo').onclick = app.undo; $('#redo').onclick = app.redo;
 $('#export').onclick = () => app.exportTemplates([null]);
-$('#newSeq').onclick = async () => { if (!confirm('Clear the project and the timeline? This cannot be undone.')) return; await db.del('project'); await db.del('files'); location.reload(); };
+app.applyStudio = applyStudio;
+$('#newSeq').onclick = () => app.projects.newProject();
+$('#projBtn').onclick = () => app.projects.dialog();
 $('#title').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 $('#title').addEventListener('change', (e) => app.setTitle(e.target.value));
 // both ways back to the studio carry the project

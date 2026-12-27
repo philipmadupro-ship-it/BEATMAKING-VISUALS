@@ -279,6 +279,76 @@ ok('Cut: every visible button and tab can be clicked', n > 20, n + ' clicked');
 const links = async () => { const hrefs = await ev(() => [...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))); const bad = []; for (const h of hrefs) { if (h.startsWith('#') || h.startsWith('data:')) continue; const r = await context.request.get(new URL(h, URL0).href, { maxRedirects: 3, timeout: 15000 }).catch(() => null); if (!r || r.status() >= 400) bad.push(`${h} ${r ? r.status() : 'unreachable'}`); } return { n: hrefs.length, bad }; };
 const cl = await links(); ok('Cut: every link answers', !cl.bad.filter((x) => !/^https?:/.test(x)).length, `${cl.n} links ${cl.bad.join(', ')}`);
 
+
+// ---- everything the studio has, inside Cut
+await page.goto(URL0 + 'cut.html'); await readyCut();
+await ev(() => { const a = window.u2cCut; a.S.sel.clear(); a.changed(); });
+n = await sweep('cut view bar', '.viewbar button', /^(fullBtn)$/);
+ok('Cut: the view bar buttons can be clicked', n >= 3, n + ' clicked');
+await page.reload(); await readyCut();
+const past = () => ev(() => window.u2cCut.history().past);
+await page.click('#keysBtn'); await wait(900);
+ok('Keys view: the studio timeline and inspector open', await ev(() => window.u2cCut.keys.on && window.u2cCut.sx.cuetl.rows().length > 3 && !!document.querySelector('#props #sxInsp')));
+await group('Keys view: a property set in the inspector', () => ev(() => window.u2cCut.sx.actions.setProp('camera.zoom', 1.6)));
+await ev(() => window.u2cCut.seek(8)); await page.click('#kBarIn'); await wait(300);
+ok('Keys view: insert bar is one undo step', (await past()).at(-1) === 'insert bar', (await past()).at(-1));
+await ev(() => window.u2cCut.undo()); await wait(200);
+await page.screenshot({ path: path.join(SHOTS, 'keys.png') });
+await page.click('#clipsBtn'); await wait(300);
+ok('Keys view: Clips brings the lanes back', await ev(() => getComputedStyle(document.querySelector('.tl-main')).display !== 'none' && !document.querySelector('#props #sxInsp')));
+const tabSections = async (id) => { await page.click(`[data-ptab="${id}"]`); await wait(400); return shown(); };
+let tab = await tabSections('look'); ok('studio presets are in Look', tab.includes('Presets') && (await page.locator('#props [data-host="presets"] [data-quick]').count()) >= 5, tab.join(' '));
+await unfold('Presets');
+const camOf = () => ev(() => { const a = window.u2cCut; a.sx.sync(); return JSON.stringify(a.sx.cues.sheet.tracks.find((t) => t.path === 'camera.shot').keys.map((k) => [k.b, k.v])); });
+const camBefore = await camOf(); await page.click('#props [data-quick="calm"]'); await wait(400);
+ok('a quick preset rebuilds the camera cues', (await camOf()) !== camBefore && (await ev(() => window.u2cCut.S.p.lk.preset)) === 'calm');
+await ev(() => window.u2cCut.undo()); await wait(300); ok('and undoes', (await camOf()) === camBefore);
+tab = await tabSections('camera'); ok('shot order is in Camera', (await page.locator('#props [data-host="shots"] .shot-row').count()) > 0);
+tab = await tabSections('audio'); ok('voice lab, voice take, lab sounds and pads are in Audio', tab.includes('Voice') && (await page.locator('#props [data-host="lab"] #vlL0').count()) === 1, tab.join(' '));
+await unfold('Voice');
+await page.locator('#props [data-sec="Voice"] input[type=file]').first().setInputFiles({ name: 'take.wav', mimeType: 'audio/wav', buffer: wav });
+await page.waitForFunction(() => window.u2cCut.S.voiceTake); ok('a voice take is loaded', true);
+tab = await tabSections('layers'); ok('the video layer is in Layers', (await page.locator('#props [data-host="video"] #vidFile').count()) === 1);
+tab = await tabSections('project'); ok('Project tab: metadata, post text, batch, files, history', ['Metadata', 'Post text', 'Batch', 'Files', 'History'].every((x) => tab.includes(x)), tab.join(' '));
+for (const x of ['Metadata', 'Post text', 'Batch', 'Files', 'History']) await unfold(x);
+await page.locator('#props [data-sec="Post text"] [aria-label="Artist A"]').fill('Alpha'); await page.locator('#props [data-sec="Post text"] [aria-label="Artist A"]').press('Enter'); await wait(300);
+ok('post text is built from the beat', /Alpha/.test(await page.locator('#props .post-out').inputValue()));
+await page.click('#props [data-sec="Batch"] button:has-text("+ Reels")'); await wait(200);
+ok('a batch item is queued with its file name', (await page.locator('#props .batch-row').count()) === 1 && (await ev(() => /reels_916_15s$/.test(window.u2cCut.extras.nameOf({ key: 'reels', aspect: '916', len: 15, look: 'current' })))));
+ok('batch variant: 15 s in 9:16 is a whole number of bars', await ev(() => { const a = window.u2cCut, p = a.extras.variant({ key: 'reels', aspect: '916', len: 15, look: 'scope' }); return p.bars === Math.round(15 / a.S.track.barDur) && p.clips.every((c) => String(c.src) === 'look:scope' || !String(c.src).startsWith('look:')); }));
+const cueDl = page.waitForEvent('download'); await page.click('#props [data-sec="Files"] button:has-text("Export cue sheet")'); const cueFile = await cueDl;
+ok('cue sheet exports', /\.cues\.json$/.test(cueFile.suggestedFilename()), cueFile.suggestedFilename());
+const steps = (await past()).length; ok('history lists the edits by name', steps > 0 && (await page.locator('#props .hist button').count()) > 0, (await past()).slice(-3).join(', '));
+await page.locator('#props .hist button').nth(1).click(); await wait(300); ok('a history entry goes back there', (await past()).length === steps - 1);
+await ev(() => window.u2cCut.redo());
+// windows on the picture
+await ev(() => { const a = window.u2cCut; a.S.sel.clear(); a.changed(); a.seek(13); }); await wait(400);
+const vb = await page.locator('#view').boundingBox(), count = (await past()).length;
+await page.mouse.move(vb.x + vb.width * 0.5, vb.y + vb.height * 0.33); await page.mouse.down(); await page.mouse.move(vb.x + vb.width * 0.6, vb.y + vb.height * 0.4, { steps: 6 }); await page.mouse.up(); await wait(500);
+ok('a window is moved on the picture as one undo step', (await past()).length === count + 1 && /^move /.test((await past()).at(-1)), (await past()).at(-1));
+await ev(() => window.u2cCut.undo()); await page.keyboard.press('Escape');
+// view tools
+await page.click('#abHold'); await ev(() => window.u2cCut.edit((p) => { p.lk = { ...p.lk, stage: 'rubedo' }; }));
+const only = await frame(13); await page.click('#abBtn'); await wait(300);
+ok('A / B shows the held version beside the new one', (await frame(13)) !== only); await page.click('#abBtn'); await ev(() => window.u2cCut.undo());
+await page.selectOption('#guideSel', 'thirds'); ok('guides draw on the monitor', (await page.locator('.guides i').count()) === 4); await page.selectOption('#guideSel', 'off');
+await page.selectOption('#resSel', '0.25'); ok('preview size: quarter', (await ev(() => document.querySelector('#view').width)) === 270); await page.selectOption('#resSel', '0.5');
+await page.click('#stripBtn'); await page.waitForFunction(() => document.querySelectorAll('#strip button').length === 10, null, { timeout: 60000 }); ok('filmstrip: ten stills of the section', true); await page.click('#stripBtn');
+await ev(() => document.activeElement?.blur()); await page.keyboard.press('/'); await page.waitForSelector('#pal[open]'); await page.keyboard.type('glass tint'); await wait(200);
+ok('command palette finds any property', /Glass tint/i.test(await page.locator('#pal li').first().textContent()));
+await page.keyboard.press('Enter'); await wait(900); ok('the palette opens it in the inspector', await ev(() => window.u2cCut.keys.on && !!document.querySelector('#sxInsp [data-path="glass.tint"]')));
+await page.click('#clipsBtn');
+// projects
+await ev(() => window.u2cCut.setTitle('Kept beat')); await page.click('#projBtn'); await page.click('#pjSave'); await wait(800);
+ok('a project saves under its name', await ev(async () => (await window.u2cCut.projects.list()).some((r) => r.name === 'Kept beat'))); await page.click('#pjClose');
+const file = await ev(async () => JSON.stringify(await window.u2cCut.projects.fileDoc()));
+ok('project file: studio format plus the timeline', (() => { const d = JSON.parse(file); return d.format === 'u2cproj' && !!d.sheet && !!d.project && d.cut.p.title === 'Kept beat'; })());
+await page.click('#newSeq'); await page.click('#pjKeep'); await wait(1500); await readyCut();
+ok('New saves first, then starts clean', await ev(() => window.u2cCut.S.p.title !== 'Kept beat' && !window.u2cCut.projects.current));
+await page.click('#projBtn'); await page.setInputFiles('#pjImport', { name: 'kept.u2cproj', mimeType: 'application/json', buffer: Buffer.from(file) }); await wait(2500); await readyCut();
+ok('the file opens again', await ev(() => window.u2cCut.S.p.title === 'Kept beat'));
+await page.screenshot({ path: path.join(SHOTS, 'cut-all.png') });
+
 await page.goto(URL0 + 'index.html'); await readyStudio(); await wait(1000);
 n = await sweep('studio home', '#home button, header button', /demoBtn|backBtn|exportTop|Record/);
 await page.reload(); await readyStudio(); await wait(1000);
