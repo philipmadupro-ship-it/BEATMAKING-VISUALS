@@ -14,7 +14,7 @@ const getp = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]
 // control kinds: prop-num | prop-bool | prop-enum (seg) | prop-sel | prop-color | tag | proj | stage | aspect | len | seed | action
 export const G = [
   ['Intro', 'How the video opens', [
-    { id: 'intro.style', k: 'seg', path: 'intro.style', label: 'Intro style', opts: [['sphere', 'Sphere'], ['flow', 'Flow']], hint: 'Sphere: the covers orbit on a spinning 3D sphere. Flow: a row of cards.' },
+    { id: 'intro.style', k: 'seg', path: 'intro.style', label: 'Intro style', opts: [['exe', 'Windows'], ['lab', 'Aperture'], ['scope', 'Trace'], ['sphere', 'Sphere'], ['flow', 'Flow']], hint: 'Windows, Aperture and Trace are the two-bar openings of EXE, LAB and SCOPE. Sphere and Flow show the covers.' },
     { id: 'seed', k: 'seed', label: 'Variation', hint: 'Same variation = same video. A new one reshuffles the camera order, intro direction and hook.' },
     { id: 'export.preroll', k: 'projbool', path: 'export.preroll', label: 'Click-to-play intro', hint: 'A silent browse before the beat starts; the cursor clicks play.' },
     { id: 'cursor.on', k: 'bool', path: 'cursor.on', label: 'Mouse cursor', hint: 'A Y2K cursor clicks each window before the camera moves.' },

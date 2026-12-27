@@ -163,7 +163,7 @@ input[type=range]::-moz-range-track{height:2px;background:var(--edge2)}input[typ
 .ic{display:block;flex:none}.ib{display:inline-grid;place-items:center}.lab button[data-hide][aria-pressed=false]{text-decoration:none}
 .tl-marks{display:inline-flex;gap:2px}
 /* the jump row and the groups */
-.ptabs{position:sticky;top:-10px;z-index:3;display:flex;justify-content:space-between;gap:2px;margin:-10px -10px 8px;padding:8px 8px 6px;background:var(--panel);border-bottom:1px solid var(--line)}
+.ptabs{position:sticky;top:-10px;z-index:3;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:2px;margin:-10px -10px 8px;padding:8px 8px 6px;background:var(--panel);border-bottom:1px solid var(--line)}
 .ptabs button{background:none;border:1px solid transparent;border-radius:8px;padding:3px 5px;cursor:pointer;color:var(--mut);font-size:11px;white-space:nowrap}
 .ptabs button:hover{color:#fff}.ptabs button[aria-pressed=true]{background:var(--on);border-color:var(--edge3);color:#fff}
 .pane [hidden]{display:none!important}

@@ -56,7 +56,7 @@ export function createFilm({ D, assets, aspect = '916' }) {
   const winOpen = (id) => { if (IB && (id === 'now' || id === 'stage')) return 0;
     if (IB && LOOK === 'player' && openBeat(LOOK, aspect, id) < 0) return V(`win.${id}.open`, IB + U.s16 + Math.min(3, Math.max(0, ringOf(id) - 1)) * U.t32);   // v13: the cover card is already there at the cut (the intro push ends on it), it does not build in
     // after a 2-bar opening each look builds its bench in its own way: exe slams one window per half beat, scope opens its screens one per 16th, lab rules its outlines one per 16th
-    const d = openBeat(LOOK, aspect, id), at = IB && d < 0 && LOOK !== 'player' ? IB - (LOOK === 'exe' ? 0 : 0.5) + Math.max(0, IDS.indexOf(id)) * (LOOK === 'exe' ? 0.5 : 0.25) : IB ? (d < 0 ? IB : d + IB) : d;
+    const d = openBeat(LOOK, aspect, id), at = IB && d < 0 && LOOK !== 'player' ? IB - 1.25 + Math.max(0, IDS.indexOf(id)) * 0.25 : IB ? (d < 0 ? IB : d + IB) : d;
     return V(`win.${id}.open`, at); };
   const REV_W = 30, REV_TS = 6.64 / REV_W, REV_N = 1 - (1 + REV_W * REV_TS) * Math.exp(-REV_W * REV_TS);   // omega 30 rad/s: 99 % at 0.22 s, normalised to land exactly on 1
   const cdSpring = (tau) => (tau <= 0 ? 0 : tau >= REV_TS ? 1 : (1 - (1 + REV_W * tau) * Math.exp(-REV_W * tau)) / REV_N);

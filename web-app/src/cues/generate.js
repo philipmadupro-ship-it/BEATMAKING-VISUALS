@@ -164,7 +164,7 @@ export function generateSheet({ bars = 16, labels = [], look = 'exe', stage = 'n
     sheet.tracks.push(track('intro.enter', 'number', 'stage', [key(F0, 1, { ease: 'step' })]));   // v22: the sphere needs no fan-out
     sheet.tracks.push(track('intro.select', 'enum', 'stage', [key(sb(M.select), true, { ease: 'step' })]));
     sheet.tracks.push(track('intro.push', 'number', 'stage', [key(0, 0, { ease: 'step' }), key(1, 1, { ease: 'step' })]));
-  } else if (NB >= 8) {
+  } else if (NB >= 8 || (NB >= 4 && OPENING[look])) {
     // each studio look has its own opening (v8/openings.js); 'flow' brings back the shared cover-flow below, whose keys stay in the sheet
     if (OPENING[look]) { sheet.base['intro.style'] = look; sheet.base['intro.open'] = 0; }
     // v17.1: the cover-flow OPENS on the beat's cover (cover 0, so frame 0 = the loop's last frame), browses to the other covers and comes back:

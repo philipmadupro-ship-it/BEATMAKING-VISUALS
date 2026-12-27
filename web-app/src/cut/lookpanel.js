@@ -87,7 +87,7 @@ export function createLookPanel(app, ui) {
           r.querySelector('input').oninput = (e) => { S.introAt = +e.target.value >= PRE_S ? null : +e.target.value; app.draw(); };
           r.querySelector('input').onchange = (e) => e.target.blur();
           sec.append(r);
-        } else sec.append(h('<p class="hint">The sphere and flow intros play in the 9 s click-to-play part. Turn it on to see and export them.</p>'));
+        } else sec.append(h('<p class="hint">Windows, Aperture and Trace open the video on the beat. Turn click-to-play on for the 9 s browse before it.</p>'));
       }
       if (name === 'Text') sec.append(h('<p class="hint">The hook shows in the click-to-play intro (or on the cover frame). The pop-ups need a section longer than 8 bars.</p>'));
       if (name === 'Camera') sec.append(ui.out.inKeys('Animate any camera property: keys, curves, patterns'));

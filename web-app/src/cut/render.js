@@ -136,7 +136,7 @@ export function drawText(g, W, H, t, colorOf = null, boxOf = -1, { dry = false, 
     }
     for (const q of seen) {
       const ws = wordScale ? wordScale(q.i) : 1;
-      if (ws !== 1) { g.save(); g.translate(x + q.ww / 2, y); g.scale(ws, ws); g.translate(-x - q.ww / 2, -y); }
+      if (ws !== 1) { g.save(); g.translate(0, (ws - 1) * px * 2); }   // rises into place, so it never touches its neighbours
       if (q.i === boxOf) { g.fillStyle = accent; g.beginPath(); g.roundRect(x - px * 0.14, y - lh * 0.46, q.ww + px * 0.28, lh * 0.92, px * 0.16); g.fill(); }
       const fill = q.i === boxOf ? (dark(accent) ? '#ffffff' : '#0b0b0b') : colorOf ? colorOf(q.i) : t.style === 'pill' && t.color === '#ffffff' ? '#101010' : t.color;
       const line = { outline: 0.16, none: 0.16, native: 0.14, hand: 0.1, editorial: 0.1 }[t.style];
@@ -176,7 +176,7 @@ export function drawTitle(g, W, H, t, b) {
   if (t.pulse && !t.ref && x >= 4) k *= 1 + (Math.min(room, 1.07) - 1) * (1 - out((b % 4) / 0.5));
   g.save();
   const pad = bh * 0.3;
-  if (t.anim === 'wipe' && x < 1) { g.beginPath(); g.rect(bx - pad, by - pad, (bw + pad * 2) * (0.14 + 0.86 * out(x / 0.75)), bh + pad * 2); g.clip(); }
+  if (t.anim === 'wipe' && x < 1 && t.at > 0) { g.beginPath(); g.rect(bx - pad, by - pad, (bw + pad * 2) * (0.14 + 0.86 * out(x / 0.75)), bh + pad * 2); g.clip(); }
   if (t.anim === 'rise' && x < 1) { g.beginPath(); g.rect(bx - pad, by - pad * 0.5, bw + pad * 2, bh + pad); g.clip(); g.translate(0, (bh + pad) * (1 - out(x / 0.6))); }
   if (k !== 1) { g.translate(cx, cy); g.scale(k, k); g.translate(-cx, -cy); }
   drawText(g, W, H, str, null, -1, { wordScale });

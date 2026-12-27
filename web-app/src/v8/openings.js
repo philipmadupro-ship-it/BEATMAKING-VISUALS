@@ -77,11 +77,11 @@ function exe(c, b, t, k) {
   }
   // title bars: solid ink, slam in from alternate sides, one per beat
   const slabs = [[4, words[0] || '', 1], [5, words.slice(1).join(' '), -1], [6, `${meta[0]}  ·  ${meta[1]}`, 1]];
-  let yy = cy + G + GAP / 2 + bar + 26 * u;
+  let yy = cy + G + GAP / 2 + bar - 4 * u;
   for (const [at, s, dir] of slabs) {
     const meta_ = at === 6, sh = (meta_ ? 70 : 116) * u;
     if (s && b >= at && b < 7.25 + (6 - at) * 0.25) {
-      const e = out((b - at) / 0.3), sw = Math.min(W * 0.84, 900 * u), x = cx - sw / 2 + dir * (1 - e) * W * 0.5;
+      const e = out((b - at) / 0.3), sw = Math.min(W * 0.76, 820 * u), x = cx - sw / 2 + dir * (1 - e) * W * 0.5;
       c.fillStyle = S.ink; c.fillRect(x, yy, sw, sh);
       str(L, c, s, x + sw / 2, yy + sh / 2 + 2, (meta_ ? 36 : 84) * u, S.bg, { align: 'center', maxW: sw - 50 * u });
     }
@@ -143,7 +143,7 @@ function lab(c, b, t, k) {
       small(L, c, name, x0, y, L.rgba(S.ink, 0.6), { size: 30 * u }); str(L, c, val, x1, y, 44 * u, S.ink, { align: 'right', maxW: W * 0.5 }); c.restore();
     });
     if (b >= 1) {   // the specimen is named: the title rises out of its own rule, above the lens
-      const e = out((b - 1) / 0.5), sz = (port ? 88 : 66) * u, y = cy - R - (port ? 80 : 54) * u;
+      const e = out((b - 1) / 0.5), sz = (port ? 88 : 66) * u, y = cy - R - (port ? 58 : 54) * u;
       c.save(); c.beginPath(); c.rect(0, y - sz * 0.75, W, sz * 1.35); c.clip();
       str(L, c, title, cx, y + (1 - e) * sz * 1.4, sz, S.ink, { align: 'center', maxW: W * 0.76 }); c.restore();
     }
@@ -181,8 +181,8 @@ function scope(c, b, t, k) {
   c.strokeStyle = L.rgba(S.ink, 0.95); c.lineWidth = 2.5 * u; c.lineJoin = 'round'; c.stroke(shape);
   // playhead
   c.fillStyle = S.hot; c.fillRect(cx - 1.5, cy - side / 2 - 70 * u, 3, 44 * u); c.fillRect(cx - 1.5, cy + side / 2 + 26 * u, 3, 44 * u);
-  // title: one letter per 16th, readable from the first beat
-  const n = Math.min(title.length, Math.floor(b * 6) + 4), ty = cy + side / 2 + (port ? 170 : 110) * u;
+  // title: whole from frame 0 (the thumbnail)
+  const n = title.length, ty = cy + side / 2 + (port ? 170 : 110) * u;
   if (b < 7) {
     const size = 88 * u; c.font = `800 ${size}px ${FONT.display}`;
     const full = c.measureText(title).width, sc = Math.min(1, W * 0.76 / full);
