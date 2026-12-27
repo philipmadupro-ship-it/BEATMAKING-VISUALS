@@ -39,11 +39,11 @@
     <div class="transport">
       <span class="tc blue" id="tc">00:00:00</span>
       <span class="spacer"></span>
-      <button class="ib" id="toStart" title="Go to start (Home)">⏮</button>
-      <button class="ib" id="back" title="One frame back (←)">◂</button>
-      <button class="ib play" id="play" title="Play / pause (Space)">▶</button>
-      <button class="ib" id="fwd" title="One frame forward (→)">▸</button>
-      <button class="ib" id="toEnd" title="Go to end (End)">⏭</button>
+      <button class="ib" id="toStart" aria-label="Go to start" title="Go to start (Home)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v10"/><path d="M12.5 3.5 6 8l6.5 4.5z" fill="currentColor"/></svg></button>
+      <button class="ib" id="back" aria-label="One frame back" title="One frame back (←)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4 5 8l5.5 4z" fill="currentColor"/></svg></button>
+      <button class="ib play" id="play" aria-label="Play or pause" title="Play / pause (Space)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.2 12.8 8 5 12.8z" fill="currentColor"/></svg></button>
+      <button class="ib" id="fwd" aria-label="One frame forward" title="One frame forward (→)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4 11 8l-5.5 4z" fill="currentColor"/></svg></button>
+      <button class="ib" id="toEnd" aria-label="Go to end" title="Go to end (End)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10"/><path d="M3.5 3.5 10 8l-6.5 4.5z" fill="currentColor"/></svg></button>
       <span class="spacer"></span>
       <button class="btn small" id="safeBtn" aria-pressed="false">Safe zones</button>
       <span class="tc" id="dur">00:00:00</span>
@@ -65,6 +65,7 @@
       <select id="snapStep" aria-label="Snap step"><option value="4">Bar</option><option value="1" selected>Beat</option><option value="0.5">1/2 beat</option><option value="0.25">1/4 beat</option></select>
       <button class="btn small" id="splitBtn" title="Split at the playhead (Ctrl/Cmd+K)">Split</button>
       <button class="btn small" id="delBtn" title="Delete (Del). Shift+Del closes the gap">Delete</button>
+      <span class="tl-marks"><button class="btn small" id="markPrev" title="Previous marker (Shift+[)" aria-label="Previous marker"><svg class="ic" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button><button class="btn small" id="markBtn" title="Add a marker at the playhead (M)">Marker</button><button class="btn small" id="markNext" title="Next marker (Shift+])" aria-label="Next marker"><svg class="ic" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button></span>
       <span class="spacer"></span>
       <label class="zoom">Zoom <input type="range" id="zoom" min="6" max="160" value="28"></label>
       <button class="btn small" id="fitBtn" title="Fit (\)">Fit</button>

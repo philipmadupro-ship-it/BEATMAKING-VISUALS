@@ -16,17 +16,22 @@ const posterBeat = (p, drop) => {
 };
 import { importMedia, kindOf, seek, videoEl } from './media.js';
 import { drawFrame } from './render.js';
+import { createBlur } from '../engine/render.js';
 import { createLooks, PRE_S } from './looks.js';
 import * as LK from './lookopts.js';
 import { PLAYER_PRESETS } from '../cues/generate.js';
+import { bbtToBeats } from '../cues/schema.js';
 import { sendToStudio, takeHandoff } from './handoff.js';
 import { createTimeline } from './timeline.js';
 import { createPanels } from './panels.js';
+import { icon } from './icons.js';
+import { mixUiSounds } from '../export/uisounds.js';
+import { measure } from '../export/audio.js';
 
 const $ = (s) => document.querySelector(s);
 const FPS = 30, db = kv('u2c-cut');
 const clock = createClock();
-const S = { p: M.newProject(), track: null, buffer: null, beat: null, vocal: null, media: [], coverFiles: {}, introAt: null, sel: new Set(), tool: 'v', zoom: 28, snapOn: true, playhead: 0, hits: [], base: null };
+const S = { p: M.newProject(), track: null, buffer: null, beat: null, vocal: null, voiceTag: null, media: [], coverFiles: {}, introAt: null, sel: new Set(), tool: 'v', zoom: 28, snapOn: true, playhead: 0, hits: [], base: null };
 // "edited" lives in the project, so undo and reload bring it back with the timeline it describes
 Object.defineProperty(S, 'edited', { get: () => !!S.p.edited, set: (v) => { S.p.edited = v; } });
 const app = { S, M, clock, TEMPLATES };
@@ -55,7 +60,7 @@ let saveT = 0;
 const save = () => { clearTimeout(saveT); saveT = 0; db.put('project', { p: S.p }); };
 const persist = () => { clearTimeout(saveT); saveT = setTimeout(save, 250); };
 addEventListener('pagehide', () => { if (saveT) save(); });
-const persistFiles = () => db.put('files', { covers: S.coverFiles, media: S.media.map(({ url, ...m }) => m), beat: S.beat, vocal: S.vocal && { blob: S.vocal.blob, name: S.vocal.name, offset: S.vocal.offset, volume: S.vocal.volume } })
+const persistFiles = () => db.put('files', { voiceTag: S.voiceTag && { blob: S.voiceTag.blob, name: S.voiceTag.name }, covers: S.coverFiles, media: S.media.map(({ url, ...m }) => m), beat: S.beat, vocal: S.vocal && { blob: S.vocal.blob, name: S.vocal.name, offset: S.vocal.offset, volume: S.vocal.volume } })
   .then((ok) => { if (!ok) status('This browser could not store the files. They will be gone after a reload.'); });
 app.persistFiles = persistFiles;
 app.changed = () => { syncProject(); persist(); timeline.render(); panels.render(); draw(); refreshAudio(); $('#title').value === S.p.title || document.activeElement === $('#title') || ($('#title').value = S.p.title); };
@@ -220,6 +225,10 @@ app.setVocal = async (file) => {
   S.vocal = { buffer, blob: file, name: file.name, offset: 0, volume: 1 }; vocalRev++; persistFiles(); app.changed(); status(`Vocal track: ${file.name}`);
 };
 app.removeVocal = () => { S.vocal = null; vocalRev++; persistFiles(); app.changed(); };
+app.setVoiceTag = async (file) => {
+  S.voiceTag = { buffer: await decodeFile(file, clock.ctx), blob: file, name: file.name }; persistFiles();
+  app.edit((p) => { p.ex = { ...(p.ex || {}), voiceTag: true }; }); app.changed(); status(`Voice tag: ${file.name}`);
+};
 
 // ---- audio: one mix (beat + vocal + footage sound) that both the preview and the export play
 const clipAudio = new Map();
@@ -230,8 +239,8 @@ async function footageAudio(m) {
 app.footageAudio = footageAudio;
 let mixKey = '', mix = null, mixing = null, beatRev = 0, vocalRev = 0;
 const audioKey = () => S.track && JSON.stringify([beatRev, vocalRev, S.p.startBar, S.p.bars, S.track.bpm, S.track.t0, S.vocal?.offset, S.vocal?.volume, S.p.mute, S.p.clips.filter((c) => c.volume > 0).map((c) => [c.src, c.at, c.len, c.in, c.volume, c.speed])]);
-async function buildMix() {
-  const sr = 48000, dur = app.dur(), start = app.startSec(), mute = S.p.mute || {}, oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
+async function buildMix(lead = 0) {
+  const sr = 48000, dur = app.dur() + lead, start = app.startSec() - lead, mute = S.p.mute || {}, oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
   const play = (buffer, when, offset, length, volume = 1, rate = 1, loop = false) => {
     if (when >= dur || length <= 0 || (!loop && offset >= buffer.duration)) return;
     const n = oc.createBufferSource(), g = oc.createGain(); n.buffer = buffer; n.playbackRate.value = rate; g.gain.value = volume; n.connect(g); g.connect(oc.destination);
@@ -242,7 +251,7 @@ async function buildMix() {
   if (S.vocal && !mute.vocal) { const from = start - S.vocal.offset; play(S.vocal.buffer, Math.max(0, -from), Math.max(0, from), dur, S.vocal.volume); }
   if (!mute.footage) for (const c of S.p.clips) {
     const m = c.volume > 0 && app.mediaById(c.src); if (!m || m.kind !== 'video') continue;
-    const b = await footageAudio(m); if (b) play(b, c.at * spb(), c.in, c.len * spb() * c.speed, c.volume, c.speed, true);
+    const b = await footageAudio(m); if (b) play(b, c.at * spb() + lead, c.in, c.len * spb() * c.speed, c.volume, c.speed, true);
   }
   return oc.startRendering();
 }
@@ -367,7 +376,51 @@ function frameLoop() {
   requestAnimationFrame(frameLoop);
   if (clock.playing && S.track) { S.playhead = Math.min(app.total() - 1e-3, clock.time() / spb()); draw(); timeline.playhead(); panels.tick(); }
 }
-clock.onChange((playing) => { $('#play').textContent = playing ? '❚❚' : '▶'; });
+clock.onChange((playing) => { $('#play').innerHTML = icon(playing ? 'pause' : 'play'); });
+
+// ---- one still frame of a project (template cards, Review)
+async function still(p, b, w, h, own) {
+  const sources = new Map();
+  for (const c of M.activeAt(p.clips, b)) {
+    const m = app.mediaById(c.src); if (!m) continue;
+    if (m.kind === 'image') { const im = element(c); await im.decode().catch(() => {}); sources.set(c.id, im); continue; }
+    let v = own.get(m.id + c.lane); if (!v) { v = videoEl(m.url); own.set(m.id + c.lane, v); await new Promise((r) => { v.onloadeddata = r; v.onerror = r; }); }
+    await seek(v, sourceTime(c, b, m)); sources.set(c.id, v);
+  }
+  if (p.look) await looks.ready().catch(() => {});
+  const full = document.createElement('canvas'); full.width = w; full.height = h;
+  const now = S.p; S.p = p; // a look reads the section from the project; drawing is synchronous
+  try { drawFrame(full.getContext('2d'), p, b, env((c) => sources.get(c.id)), w, h); } finally { S.p = now; }
+  return full;
+}
+
+/** The studio's Review, short: the key moments as they will export, and the checks that matter before you post. */
+app.review = async () => {
+  const dlg = $('#dlg'); if (clock.playing) app.toggle();
+  dlg.classList.add('wide');
+  dlg.innerHTML = '<h2>Review</h2><div class="rev" id="revFrames"><p class="hint">Drawing the key moments…</p></div><ul id="revChecks"></ul><div class="row" style="justify-content:flex-end;margin:10px 0 0"><button class="btn" id="revClose">Close</button><button class="btn primary" id="revExport">Export</button></div>';
+  dlg.querySelector('#revClose').onclick = () => dlg.close(); dlg.querySelector('#revExport').onclick = () => { dlg.close(); app.exportTemplates([null]); };
+  dlg.onclose = () => { dlg.classList.remove('wide'); dlg.onclose = null; };
+  dlg.showModal();
+  const p = S.p, a = M.ASPECTS[p.aspect], w = p.aspect === '169' ? 240 : 135, h = Math.round(w * a.H / a.W), total = app.total(), drop = dropBeat(S.track, p.startBar, p.bars);
+  const cut = [...new Set(p.clips.map((c) => c.at).filter((x) => x > 0))].slice(0, 4).map((x, i) => [`Cut ${i + 1}`, x]);
+  const lookId = panels.lookId(), cam = lookId ? LK.cueKeys(looks.sheet(lookId) || { tracks: [] }, 'camera.shot').filter((k) => k.b > 0 && k.b < total).slice(0, 4).map((k) => [k.v === 'wide' ? 'Wide' : 'Camera move', k.b + 0.6]) : [];
+  const moments = [['First frame', 0], ['Drop', drop + 0.6], ...cut, ...cam, ['Last frame', total - 1 / 30 / spb()]].filter(([, b]) => b >= 0 && b < total).sort((x, y) => x[1] - y[1]);
+  const own = new Map(), box = dlg.querySelector('#revFrames'); box.innerHTML = '';
+  for (const [name, b] of moments) {
+    const cv = await still(p, b, w, h, own); if (!dlg.open) break;
+    const el = document.createElement('button'); el.className = 'rev-fr'; el.append(cv); el.insertAdjacentHTML('beforeend', `<span>${name} · ${(b * spb()).toFixed(1)} s</span>`);
+    el.onclick = () => { dlg.close(); app.seek(b); }; box.append(el);
+  }
+  for (const v of own.values()) { v.removeAttribute('src'); v.load(); }
+  const ex = p.ex || {}, { stats } = await prepareAudio(await buildMix(), { inT: 0, outT: app.dur() }, { loudness: ex.loudness ?? -14 });
+  const checks = [[`Length ${(app.dur() + (p.lk?.preroll && lookId ? PRE_S : 0)).toFixed(1)} s · ${a.label} · ${ex.fps || FPS} fps${ex.draft ? ' · draft' : ''}`],
+    [`Beat ${stats.outLufs.toFixed(1)} LUFS, peak ${stats.peakDb.toFixed(1)} dBTP`, stats.peakDb > -0.9 ? 'warn' : ''],
+    [ex.mblur !== false && lookId ? 'Motion blur on' : 'Motion blur off'],
+    ...(lookId ? [[p.lk?.covers?.[0] ? 'Beat cover is yours' : 'Beat cover is the built-in one: add yours under Look, Covers', p.lk?.covers?.[0] ? '' : 'warn']] : []),
+    ...(p.texts.some((t) => String(t.text || '').length > 34) ? [['A long title may shrink to fit', 'warn']] : [])];
+  if (dlg.open) dlg.querySelector('#revChecks').innerHTML = checks.map(([t, l]) => `<li class="${l || ''}">${t}</li>`).join('');
+};
 
 // ---- thumbnails of every template, built from this footage
 let thumbBusy = false;
@@ -376,21 +429,10 @@ app.drawThumbs = async (canvases) => {
   const own = new Map();
   for (const [id, cv] of canvases) {
     if (clock.playing || app.exporting) { app.thumbsDirty = true; break; }
-    const p = app.templated(id), b = posterBeat(p, dropBeat(S.track, p.startBar, p.bars)), sources = new Map();
-    let missing = !p.clips.length;
-    for (const c of M.activeAt(p.clips, b)) {
-      const m = app.mediaById(c.src); if (!m) continue;
-      if (m.kind === 'image') { const im = element(c); await im.decode().catch(() => {}); sources.set(c.id, im); continue; }
-      let v = own.get(m.id + c.lane); if (!v) { v = videoEl(m.url); own.set(m.id + c.lane, v); await new Promise((r) => { v.onloadeddata = r; v.onerror = r; }); }
-      await seek(v, sourceTime(c, b, m)); sources.set(c.id, v);
-    }
+    const p = app.templated(id), b = posterBeat(p, dropBeat(S.track, p.startBar, p.bars));
     const g = cv.getContext('2d');
-    if (missing) { g.fillStyle = '#111'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#777'; g.font = '16px sans-serif'; g.textAlign = 'center'; g.fillText('needs footage', cv.width / 2, cv.height / 2); continue; }
-    if (p.look) await looks.ready().catch(() => {});
-    const full = document.createElement('canvas'); full.width = 270; full.height = 480;
-    const now = S.p; S.p = p; // a look reads the section from the project; drawing is synchronous
-    try { drawFrame(full.getContext('2d'), { ...p, captions: [] }, b, env((c) => sources.get(c.id)), 270, 480); } finally { S.p = now; }
-    g.drawImage(full, 0, 0, cv.width, cv.height);
+    if (!p.clips.length) { g.fillStyle = '#111'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#777'; g.font = '16px sans-serif'; g.textAlign = 'center'; g.fillText('needs footage', cv.width / 2, cv.height / 2); continue; }
+    g.drawImage(await still({ ...p, captions: [] }, b, 270, 480, own), 0, 0, cv.width, cv.height);
   }
   for (const v of own.values()) { v.removeAttribute('src'); v.load(); }
   thumbBusy = false;
@@ -400,26 +442,33 @@ app.drawThumbs = async (canvases) => {
 // ---- export
 app.render = async (project, { onProgress = () => {}, isCancelled = () => false, width } = {}) => {
   const libs = await (app.libs || (app.libs = loadLibs()));
-  const a = M.ASPECTS[project.aspect], scale = width ? width / a.W : 1, W = Math.round(a.W * scale / 2) * 2, H = Math.round(a.H * scale / 2) * 2;
+  const a = M.ASPECTS[project.aspect], draft = !!project.ex?.draft && !width, scale = width ? width / a.W : draft ? 2 / 3 : 1, W = Math.round(a.W * scale / 2) * 2, H = Math.round(a.H * scale / 2) * 2;
   if (!libs.mediabunny) { app.libs = null; throw new Error('The video encoder library did not load. Check your connection and try again.'); }
-  const ex = project.ex || {}, fps = ex.fps || FPS, mbps = ex.mbps || 12, loudness = ex.loudness ?? -14;
+  const ex = project.ex || {}, fps = ex.fps || FPS, mbps = draft ? Math.max(4, (ex.mbps || 12) / 2) : ex.mbps || 12, loudness = ex.loudness ?? -14;
   const codecs = await canOffline(libs.mediabunny, W, H, mbps, fps);
   if (!codecs) throw new Error('This browser cannot encode video. Use a current Chrome or Edge.');
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   const keep = S.p; S.p = project; app.exporting = true;
   try {
     if (project.clips.some((c) => String(c.src).startsWith('look:'))) await looks.ready();
-    const prepared = await prepareAudio(await buildMix(), { inT: 0, outT: app.dur() }, { loudness, loopSafe: false });
+    // loop-safe needs the beat just before the section: render that much extra in front and fade the end into it
+    const lead = ex.loopSafe ? Math.min(spb(), app.startSec()) : 0;
+    const prepared = await prepareAudio(await buildMix(lead), { inT: lead, outT: lead + app.dur() }, { loudness, loopSafe: lead > 0, xf: lead || undefined, voiceTag: ex.voiceTag && S.voiceTag ? S.voiceTag.buffer : null, voiceEvery: ex.voiceEvery || 25 });
     app.lastLufs = loudness === 'off' ? null : prepared.stats.outLufs;
     // click-to-play intro: PRE_S silent seconds in front, the look browsing before bar 1
-    const opener = project.lk?.preroll && project.clips.find((c) => LK.look(c.src) && c.at < 1e-6), pre = opener ? PRE_S : 0;
+    const opener = project.clips.find((c) => LK.look(c.src) && c.at < 1e-6), pre = project.lk?.preroll && opener ? PRE_S : 0;
     let audio = prepared.buffer;
-    if (pre) {
-      const lead = Math.round(pre * audio.sampleRate), out = new AudioBuffer({ numberOfChannels: audio.numberOfChannels, length: lead + audio.length, sampleRate: audio.sampleRate });
-      for (let ch = 0; ch < audio.numberOfChannels; ch++) out.copyToChannel(audio.getChannelData(ch), ch, lead);
-      audio = out;
+    const player = opener && LK.look(opener.src) === 'player';
+    if (pre || (player && (ex.clicks !== false || ex.keys !== false))) {
+      looks.draw(LK.look(opener.src), -pre, 108, 192); // the film knows its click and typing moments once it has drawn
+      audio = await mixUiSounds(prepared.buffer, { PRE: pre, ex, look: LK.look(opener.src), film: looks.film(), ac: clock.ctx, tags: (path) => (path ? undefined : LK.tagsOf(LK.opts(project))) });
+      // the sounds sit on the mastered beat: hold the -1 dBTP ceiling
+      const over = measure(audio).peakDb + 1;
+      if (over > 0) { const k = Math.pow(10, -over / 20); for (let ch = 0; ch < audio.numberOfChannels; ch++) { const d = audio.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] *= k; } }
     }
+    app.lastAudio = audio;
     const els = new Map(), sources = new Map();
+    const blur = ex.mblur !== false ? { pass: createBlur(), fps, shutter: ex.shutter ?? 0.5 } : null;
     const beforeFrame = async (t) => {
       const b = Math.max(0, t - pre) / spb(); sources.clear();
       for (const c of M.activeAt(project.clips, b)) {
@@ -432,13 +481,19 @@ app.render = async (project, { onProgress = () => {}, isCancelled = () => false,
     };
     const out = await exportOffline({ mb: libs.mediabunny, codecs, W, H, fps, mbps, inT: 0, outT: pre + app.dur(), audio, beforeFrame, onProgress, isCancelled,
       render: (t) => {
-        if (t < pre - 1e-6) { const f = looks.draw(LK.look(opener.src), t - pre, W, H); g.drawImage(f, 0, 0, W, H); }
-        else drawFrame(g, project, (t - pre) / spb(), env((c) => sources.get(c.id)), W, H);
+        if (t < pre - 1e-6) { const f = looks.draw(LK.look(opener.src), t - pre, W, H, blur); g.drawImage(f, 0, 0, W, H); }
+        else drawFrame(g, project, (t - pre) / spb(), { ...env((c) => sources.get(c.id)), look: (id, sec, w, h) => looks.draw(id, sec, w, h, blur) }, W, H);
         return cv;
       } });
     for (const el of els.values()) if (el.tagName === 'VIDEO') { el.removeAttribute('src'); el.load(); }
     return out;
   } finally { S.p = keep; app.exporting = false; draw(); }
+};
+/** The same edit in the other shape. Window positions are per shape, so those overrides stay behind. */
+const otherFormat = (p) => {
+  const q = { ...p, aspect: p.aspect === '916' ? '169' : '916' }, geo = /^win\.[^.]+\.(x|y|w|h)$/;
+  if (p.lk) q.lk = { ...p.lk, base: Object.fromEntries(Object.entries(p.lk.base || {}).filter(([k]) => !geo.test(k))), tracks: Object.fromEntries(Object.entries(p.lk.tracks || {}).filter(([k]) => !geo.test(k))) };
+  return q;
 };
 app.exportTemplates = async (ids) => {
   const dlg = $('#dlg'); let cancelled = false;
@@ -448,13 +503,14 @@ app.exportTemplates = async (ids) => {
   delete dlg.dataset.done; dlg.oncancel = (e) => { if (!dlg.dataset.done) { e.preventDefault(); cancelled = true; } };
   dlg.showModal(); if (clock.playing) app.toggle();
   try {
+    const jobs = ids.flatMap((id) => { const p = id === null ? S.p : app.templated(id); return S.p.ex?.both ? [p, otherFormat(p)] : [p]; });
     let n = 0;
-    for (const id of ids) {
-      const project = id === null ? S.p : app.templated(id), name = TEMPLATES.find((t) => t.id === project.template)?.name || 'edit';
-      dlg.querySelector('#exMsg').textContent = `${name}${ids.length > 1 ? ` (${++n} of ${ids.length})` : ''}`;
+    for (const project of jobs) {
+      const name = TEMPLATES.find((t) => t.id === project.template)?.name || 'edit';
+      dlg.querySelector('#exMsg').textContent = `${name} ${M.ASPECTS[project.aspect].label}${jobs.length > 1 ? ` (${++n} of ${jobs.length})` : ''}`;
       const out = await app.render(project, { onProgress: (x) => { dlg.querySelector('#exBar').value = x; }, isCancelled: () => cancelled });
       if (!out || cancelled) break;
-      await saveFile(out.blob, `${slug(S.p.title)}-${slug(name)}-${S.p.aspect}.${out.ext}`);
+      await saveFile(out.blob, `${slug(S.p.title)}-${slug(name)}-${project.aspect}${project.ex?.draft ? '-draft' : ''}.${out.ext}`);
     }
     dlg.dataset.done = '1'; dlg.close(); status(cancelled ? 'Export cancelled.' : app.lastLufs != null && app.lastLufs < -15 && (S.p.ex?.loudness ?? -14) === -14 ? `Exported at ${app.lastLufs.toFixed(1)} LUFS: the beat's peaks stop it reaching -14. Use a mastered file for a louder video.` : 'Exported. Check your downloads.');
   } catch (e) { console.warn(e); app.lastError = e.message; dlg.dataset.done = '1'; dlg.querySelector('#exMsg').textContent = e.message; dlg.querySelector('#exCancel').textContent = 'Close'; }
@@ -481,6 +537,8 @@ async function applyStudio(h) {
   const looksOnly = S.p.clips.every((c) => LK.look(c.src));
   if (looksOnly) { S.p.template = 'look-' + h.look; S.p.look = h.look; S.p.clips = [{ ...M.clipDefaults(), src: 'look:' + h.look, at: 0, len: app.total() }]; S.p.texts = S.p.texts.filter((t) => t.own); app.clampToSection(S.p); }
   else for (const c of S.p.clips) if (LK.look(c.src)) c.src = 'look:' + h.look;
+  const t0 = app.startSec();
+  S.p.markers = (h.sheet.markers || []).map((m) => ({ id: M.uid('m'), s: t0 + bbtToBeats(m.at ?? 0) * app.spb(), label: m.label }));
   S.sel.clear(); app.commit(); app.thumbsDirty = true;
 }
 const timeline = createTimeline(app), panels = createPanels(app);
@@ -492,6 +550,7 @@ async function boot() {
   for (const m of files?.media || []) S.media.push({ ...m, url: URL.createObjectURL(m.blob) });
   status('Analysing the beat…');
   if (files?.beat) await app.setBeat(files.beat, true); else await app.demoBeat(!!saved);
+  if (files?.voiceTag) S.voiceTag = { ...files.voiceTag, buffer: await decodeFile(files.voiceTag.blob, clock.ctx).catch(() => null) };
   if (files?.vocal) { const b = await decodeFile(files.vocal.blob, clock.ctx); S.vocal = { ...files.vocal, buffer: b }; }
   if (!saved) app.applyTemplate(S.media.length ? 'cookup' : 'look-player');
   if (back) await applyStudio(back);
@@ -515,5 +574,6 @@ $('#export').onclick = () => app.exportTemplates([null]);
 $('#newSeq').onclick = async () => { if (!confirm('Clear the project and the timeline? This cannot be undone.')) return; await db.del('project'); await db.del('files'); location.reload(); };
 $('#title').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 $('#title').addEventListener('change', (e) => app.setTitle(e.target.value));
-$('#studioBtn').onclick = (e) => { e.preventDefault(); app.openStudio(); };
+// both ways back to the studio carry the project
+for (const a of [$('#studioBtn'), $('.appbar .home')]) a.onclick = (e) => { e.preventDefault(); app.openStudio(); };
 boot().catch((e) => { console.error(e); status('Could not start: ' + e.message); });

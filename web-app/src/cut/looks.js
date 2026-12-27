@@ -76,7 +76,7 @@ export function createLooks(get, onReady) {
     /** What a property is at `beat` (from the section start). */
     value(look, path, beat, def) { const s = sheetFor(look); return s ? createEvaluator(s.sheet).value(path, beat, def) : def; },
     covers: () => (app.assets ? app.assets.intro.covers : []),
-    draw(look, sec, W, H) {
+    draw(look, sec, W, H, blur = null) {
       if (!app.assets) { load(); return null; }
       covers();
       const s = sheetFor(look); if (!s) return null;
@@ -84,8 +84,12 @@ export function createLooks(get, onReady) {
       const size = `${W}x${H}|${p.aspect}`;
       let surf = surfaces.get(size);
       if (!surf) { const w = p.aspect === '916' ? Math.round(H * 9 / 16) : W; surf = makeSurface(w, p.aspect === '916' ? H : Math.round(w * 9 / 16)); surfaces.set(size, surf); }
-      return render(p.inT + sec, surf, { ...p, look, stage: lk.stage || 'nigredo' }, get().track, { entry: e, sheet, tags: { ...tagsOf(lk) }, fps: 30, preroll: lk.preroll ? PRE_S : 0 });
+      const one = (t, s, info) => render(t, s, { ...p, look, stage: lk.stage || 'nigredo' }, get().track, { entry: e, sheet, tags: { ...tagsOf(lk) }, fps: blur?.fps || 30, preroll: lk.preroll ? PRE_S : 0, ...(info ? { info } : {}) });
+      // motion blur (export only): the studio's own shutter pass, on the look's frames
+      return blur ? blur.pass(one, p.inT + sec, surf, blur.fps, blur.shutter) : one(p.inT + sec, surf);
     },
     defaults: DEFAULT_TAGS,
+    /** The film a look draws with (it knows its own click and typing moments); draw one frame first. */
+    film() { return app.assets ? app.clip.film(entry(), app.store.project.aspect) : null; },
   };
 }

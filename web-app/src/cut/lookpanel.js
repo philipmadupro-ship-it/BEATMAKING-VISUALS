@@ -7,6 +7,8 @@ import { PRESETS, PLAYER_PRESETS } from '../cues/generate.js';
 import { look as lookOf, opts, setBase, resetBase, overridden, unsetTag, flatTags, tagsOf, getPath } from './lookopts.js';
 import { setTagIn } from '../ui/metadata.js';
 import { PRE_S } from './looks.js';
+import { icon } from './icons.js';
+import { plainName } from './wordnames.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -22,7 +24,7 @@ export function createLookPanel(app, ui) {
   const set = (path, v) => app.edit((p) => setBase(p, path, v));
   const setTag = (path, v) => app.edit((p) => setTagIn((p.lk ||= {}), path, v));
   const setLk = (patch) => app.edit((p) => { p.lk = { ...(p.lk || {}), ...patch }; });
-  const resetBtn = (label, fn) => { const b = h(`<button class="rst" title="Reset ${esc(label)}" aria-label="Reset ${esc(label)}">↺</button>`); b.onclick = fn; return b; };
+  const resetBtn = (label, fn) => { const b = h(`<button class="rst" title="Reset ${esc(label)}" aria-label="Reset ${esc(label)}">${icon('reset')}</button>`); b.onclick = fn; return b; };
   const field = (label, control, hint = '') => { const r = h(`<div class="prop"${hint ? ` title="${esc(hint)}"` : ''}><label>${esc(label)}</label></div>`); r.append(control); return r; };
   const select = (label, value, options, fn) => { const s = h(`<select aria-label="${esc(label)}">${options.map(([v, n]) => `<option value="${esc(v)}"${String(v) === String(value) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`); s.onchange = () => { const v = options[s.selectedIndex][0]; s.blur(); fn(v); }; return s; };
   const toggle = (label, on, fn) => { const l = h(`<label class="sw"><input type="checkbox" role="switch" aria-label="${esc(label)}"${on ? ' checked' : ''}><i></i></label>`); l.firstElementChild.onchange = (e) => { const v = e.target.checked; e.target.blur(); fn(v); }; return l; };
@@ -74,17 +76,10 @@ export function createLookPanel(app, ui) {
     };
     for (const [name, note, controls] of G) {
       const sec = section(name, note);
-      if (name === 'Export') {
-        const ex = S.p.ex || {}, setEx = (patch) => app.edit((p) => { p.ex = { ...(p.ex || {}), ...patch }; });
-        sec.append(seg('Format', S.p.aspect, [['916', '9:16'], ['45', '4:5'], ['169', '16:9']], (v) => (S.p.aspect = v)));
-        sec.append(field('Length', select('Length', S.p.bars, app.lengths().map((n) => [n, `${n} bars`]), (v) => app.panels.setLength(v))));
-        sec.append(field('Frame rate', select('Frame rate', ex.fps || 30, [[30, '30 fps'], [60, '60 fps']], (v) => setEx({ fps: v }))));
-        sec.append(field('Video quality', select('Video quality', ex.mbps || 12, [[8, '8 Mbps'], [12, '12 Mbps'], [20, '20 Mbps'], [35, '35 Mbps']], (v) => setEx({ mbps: v }))));
-        sec.append(field('Loudness', select('Loudness', ex.loudness ?? -14, [[-14, '-14 LUFS (social)'], [-16, '-16 LUFS'], ['off', 'As the file']], (v) => setEx({ loudness: v }))));
-        sec.append(row(button('Export video', () => app.exportTemplates([null]))));
-      } else for (const c of controls) {
+      if (name === 'Export') { ui.out.audio(box); ui.out.exportSection(box); continue; }
+      for (const c of controls) {
         if (c.k === 'action') { if (c.id === 'words') sec.append(row(button('All other words', () => app.panels.unfold('Words')))); continue; }
-        const el = ctl(c); if (el) sec.append(el);
+        const el = ctl(c); if (el) { sec.append(el); if (c.hint) sec.append(h(`<p class="phint">${esc(c.hint)}</p>`)); }
       }
       if (name === 'Intro') {
         if (lk().preroll) {
@@ -95,6 +90,8 @@ export function createLookPanel(app, ui) {
         } else sec.append(h('<p class="hint">The sphere and flow intros play in the 9 s click-to-play part. Turn it on to see and export them.</p>'));
       }
       if (name === 'Text') sec.append(h('<p class="hint">The hook shows in the click-to-play intro (or on the cover frame). The pop-ups need a section longer than 8 bars.</p>'));
+      if (name === 'Camera') sec.append(ui.out.inStudio('Keyframe lanes, curve graph, key patterns, saving camera presets'));
+      if (name === 'Colours') sec.append(ui.out.inStudio('Every stage colour and the colour keyframes'));
       box.append(sec);
     }
 
@@ -143,10 +140,10 @@ export function createLookPanel(app, ui) {
     const q = h(`<input class="field" type="search" aria-label="Search words" placeholder="Search the words" value="${esc(wordQ)}">`), list = h('<div class="words"></div>');
     const fill = () => {
       list.innerHTML = '';
-      const f = wordQ.toLowerCase(), all = Object.entries(flatTags(lk())).filter(([k, v]) => !f || k.toLowerCase().includes(f) || String(v).toLowerCase().includes(f));
+      const f = wordQ.toLowerCase(), all = Object.entries(flatTags(lk())).filter(([k, v]) => !f || `${k} ${plainName(k)} ${v}`.toLowerCase().includes(f));
       for (const [path, v] of all) {
-        const r = h(`<div class="word"><code>${esc(path)}</code></div>`);
-        r.append(textInput(path, v, (x) => setTag(path, x)));
+        const name = plainName(path), r = h(`<div class="word" data-path="${esc(path)}"><span>${esc(name)}</span></div>`);
+        r.append(textInput(name, v, (x) => setTag(path, x)));
         if (getPath(lk().tags || {}, path) !== undefined) r.append(resetBtn(path, () => app.edit((p) => unsetTag(p.lk, path))));
         list.append(r);
       }

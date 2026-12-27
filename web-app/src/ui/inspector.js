@@ -15,7 +15,11 @@ const fmtNum = (v, step) => { const d = step && step < 1 ? Math.min(4, Math.ceil
 const RULES = [['beat', 'every beat'], ['offbeat', 'every offbeat'], ['bar', 'every bar'], ['2bar', 'every 2 bars'], ['section', 'every section'], ['kick', 'every kick'], ['snare', 'every snare'], ['marker', 'every marker']];
 const INTERP_OPTS = () => [...Object.entries(EASE_PRESETS).map(([id, p]) => [id, p.label]), ['bezier', 'Bezier (custom handles)']];
 
-export function createInspector(app, root) {
+// opts.plain (U2C Cut): no key tools that need the studio's cue timeline, plain names, and lengths in bars.beats.ticks.
+const PPQ_T = 960;
+const lenBbt = (b) => { const t = Math.round(b * PPQ_T); return `${Math.floor(t / (PPQ_T * 4))}.${Math.floor(t / PPQ_T) % 4}.${t % PPQ_T}`; };
+const lenBeats = (s) => { const m = String(s).trim().match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?$/); return m ? +m[1] * 4 + +(m[2] || 0) + +(m[3] || 0) / PPQ_T : NaN; };
+export function createInspector(app, root, opts = {}) {
   const cues = app.cues, tl = () => app.cuetl, reg = () => app.registry(), P = () => app.store.project;
   let element = 'camera', selfEdit = false, stampRule = 'beat', quantTo = 'markers', quantStr = 100, presetSel = '';
   const open = {};   // <details> state per element id
@@ -100,6 +104,27 @@ export function createInspector(app, root) {
     h += `<div class="inrow"><button class="btn small" data-act="jump">Go to key</button><button class="btn small" data-act="copy">Copy</button><button class="btn small danger" data-act="del">Delete key</button></div>`;
     return h + patternTools(1);
   }
+  /** The same key view without what only the studio's timeline can do. */
+  function plainView(S) {
+    const [row, k] = S[0], t = document.createElement('template'); t.innerHTML = keyView(S.slice(0, 1));
+    const box = t.content, q = (s) => box.querySelector(s), drop = (s) => box.querySelectorAll(s).forEach((e) => e.remove());
+    drop('.tools, code, [data-act="graph"], [data-act="copy"], .tog.fx-vis');
+    if (!isUfx(row.path)) drop('p.hint');
+    box.querySelectorAll('.lbl').forEach((l) => { l.textContent = l.textContent.replace(' · B cycles', '').replace('Interpolation', 'Ease'); });
+    box.querySelectorAll('[data-k="color"] option').forEach((o) => { o.value = o.textContent; o.textContent = { ink: 'White', hot: 'Accent', dim: 'Dim' }[o.value]; });
+    const beat = q('[data-k="b"]'); if (beat) beat.closest('.field').remove();
+    const len = (label) => `<label class="field"><span class="lbl">${label} (bars.beats.ticks)</span><input class="inp mono" data-k="len" value="${lenBbt(k.dur ?? 1)}" aria-label="${label}"></label>`;
+    const dur = q('[data-k="dur"]');
+    if (dur) { const off = dur.disabled; dur.closest('.field').outerHTML = len(row.kind === 'shot' ? 'Push length' : 'Length'); if (off) q('[data-k="len"]').disabled = true; }
+    if (row.path === 'term.line') {
+      const own = typeof k.v !== 'number', lines = app.lines(), v = q('[data-k="v"]');
+      v.closest('.field').innerHTML = `<span class="lbl">Line</span><select class="inp" data-k="v" data-type="number" aria-label="Terminal line">${lines.map((l, i) => `<option value="${i}" ${k.v === i ? 'selected' : ''}>${i + 1}. ${esc(l)}</option>`).join('')}${own ? '<option selected value="">Own words</option>' : ''}</select>
+        <span class="lbl">Or your own words</span><textarea class="inp" rows="2" data-k="v" data-type="text" aria-label="Own words">${own ? esc(k.v) : ''}</textarea>`;
+    }
+    const names = { 'camera.shot': 'Camera move', 'text.cue': 'Your text', 'term.line': 'Terminal line', 'fx.invert': 'Negative', 'fx.glitch': 'Glitch', 'fx.flash': 'Flash', 'logo.hero': 'Logo hero' };
+    const head = q('.ins-h b'); if (head && names[row.path]) head.textContent = names[row.path];
+    const out = document.createElement('div'); out.append(box); return out.innerHTML;
+  }
   // ---------------------------------------------------------------- marker view
   function markerView(m) {
     return `<div class="ins-h"><b>Marker</b><span class="hint">${beatsToBbt(m.b)} · Shift+[ and Shift+] jump between markers</span></div>
@@ -148,7 +173,7 @@ export function createInspector(app, root) {
   const reveal = (id) => { const e = reg().elements.find((x) => x.id === id); if (e) { open[id] = true; secOpen[secOf(e)] = true; } };
   function render() {
     const S = tl() ? tl().selected() : [], mk = tl() && tl().state.selMarker ? (cues.sheet.markers || []).find((m) => m.id === tl().state.selMarker) : null;
-    root.innerHTML = S.length ? keyView(S) : mk ? markerView(mk) : elementView();
+    root.innerHTML = S.length ? (opts.plain ? plainView(S) : keyView(S)) : mk ? markerView(mk) : elementView();
     root.dataset.mode = S.length ? 'key' : mk ? 'marker' : 'element';
     document.body.classList.toggle('has-sel', S.length > 0); if (app.studio && app.studio.sheetSync) app.studio.sheetSync();
   }
@@ -161,6 +186,7 @@ export function createInspector(app, root) {
     edit(() => { for (const [r, k] of S) { r.track.auto = false; const K = r.track.keys, nx = r.kind === 'shot' ? k : K[K.indexOf(k) + 1];
       if (f === 'at') { try { k.b = Math.max(0, bbtToBeats(val)); } catch (_) {} }
       else if (f === 'b') k.b = Math.max(0, +val);
+      else if (f === 'len') { const n = lenBeats(val); if (n > 0) k.dur = Math.max(1 / 16, n); }
       else if (['x', 'y', 'size', 'dur', 'ein', 'eout'].includes(f)) k[f] = f === 'dur' ? Math.max(1 / 16, +val) : f === 'ein' || f === 'eout' ? Math.max(0, +val || 0) : +val;
       else if (f === 'show') { if (val) delete k.off; else k.off = true; }
       else if (f.startsWith('h-')) { k.ty = 'bezier'; const o = k.ob || [1 / 3, 1 / 3]; if (f === 'h-ox') k.ob = [Math.min(1, Math.max(0, +val)), o[1]]; else if (f === 'h-oy') k.ob = [o[0], +val];
@@ -194,7 +220,7 @@ export function createInspector(app, root) {
     if (f === 'v') { const v = el.dataset.type ? readInput(el) : el.value; syncSibling(el, v); if (el.type === 'range' || el.type === 'color') { setKeyField('v', v, true); selfEdit = true; cues.commit('edit key'); selfEdit = false; } else setKeyField('v', v); return; }
     if (f === 'col') { syncSibling(el, el.value); setKeyField('col', el.value, true); selfEdit = true; cues.commit('effect colour'); selfEdit = false; return; }
     if (f === 'show') { setKeyField('show', el.checked); render(); return; }
-    if (f === 'at') setKeyField('at', el.value); });
+    if (f === 'at' || f === 'len') setKeyField(f, el.value); });
   // live typing for text values and range sliders on keys
   root.addEventListener('input', (e) => { const el = e.target; if (el.dataset.k === 'v' && (el.type === 'range' || el.type === 'color' || el.tagName === 'TEXTAREA')) { const v = readInput(el); syncSibling(el, v); setKeyField('v', v, el.type !== 'textarea' && el.tagName !== 'TEXTAREA'); }
     if (el.dataset.k === 'col' && el.type === 'color') { syncSibling(el, el.value); setKeyField('col', el.value, true); } });

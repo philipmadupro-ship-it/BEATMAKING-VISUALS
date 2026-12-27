@@ -1,7 +1,7 @@
 // Carry the beat and the look settings between U2C Cut (cut.html) and U2C Studio (index.html), in this browser only.
 // One record per direction in IndexedDB; the page that opens with ?from=<the other> takes it once.
 import { kv } from '../util/idb.js';
-import { serializeSheet } from '../cues/schema.js';
+import { serializeSheet, beatsToBbt } from '../cues/schema.js';
 import { look as lookOf, opts } from './lookopts.js';
 
 const db = () => kv('u2c-handoff');
@@ -23,6 +23,8 @@ export async function sendToStudio(app) {
   const sheet = serializeSheet(app.looks.sheet(look));
   if (!sheet.tags.producer && S.p.handle) sheet.tags.producer = S.p.handle;
   const inT = app.startSec();
+  const marks = app.timeline.markers().map((m) => ({ at: beatsToBbt(m.b), label: m.label, kind: 'cue' }));
+  if (marks.length) sheet.markers = marks;
   await give('cut', {
     audio: S.beat ? { blob: S.beat, name: S.beat.name || 'beat.wav' } : null,
     title: S.p.title, key: app.key(), producer: sheet.tags.producer || S.p.handle, look, stage: lk.stage || 'nigredo', aspect: S.p.aspect === '169' ? '169' : '916',

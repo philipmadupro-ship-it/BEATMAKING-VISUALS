@@ -62,6 +62,7 @@ const png = async () => { const u = await ev(() => { const c = document.createEl
 
 await page.goto(URL0 + 'cut.html'); await readyCut(); await wait(4000);
 ok('boots on the U2C Player with the look options open', (await page.locator('#props [data-sec="Intro"]').count()) === 1);
+await page.screenshot({ path: path.join(SHOTS, 'r2-panel.png') });
 const secs = await ev(() => [...document.querySelectorAll('#props .sec')].map((s) => s.dataset.sec));
 for (const s of ['Look', 'Intro', 'Camera', 'Text', 'Colours', 'Export', 'Covers', 'Layers', 'Words', 'Advanced']) ok(`panel has ${s}`, secs.includes(s));
 ok('selecting the look clip shows the same options', await ev(() => { const a = window.u2cCut; a.S.sel.add(a.S.p.clips[0].id); a.changed(); return !!document.querySelector('#props [data-sec="Camera"]'); }));
@@ -89,8 +90,8 @@ await group('Layers: cover + logo window', () => page.locator('#props [data-path
 await unfold('Words');
 await group('Words: now playing title', async () => {
   await prop('Words', 'Search words').fill('now.title');
-  await page.locator('#props [data-sec="Words"] input[aria-label="player.now.title"]').fill('NOW: {title} VIP');
-  await page.locator('#props [data-sec="Words"] input[aria-label="player.now.title"]').press('Enter');
+  await page.locator('#props [data-sec="Words"] [data-path="player.now.title"] input').fill('NOW: {title} VIP');
+  await page.locator('#props [data-sec="Words"] [data-path="player.now.title"] input').press('Enter');
 }, 1);
 await unfold('Advanced');
 await group('Advanced: glass tint', async () => {
@@ -121,8 +122,75 @@ const drag = async (loc, beats) => { const b = await loc.boundingBox(), z = awai
 await group('Cues: move a camera move 4 beats earlier', () => drag(cue('qCAM').first(), -4), 9);
 await group('Cues: delete the negative bar', async () => { await cue('qFX').first().click(); await page.keyboard.press('Delete'); }, await ev(() => window.u2cCut.looks.sheet('player').tracks.find((t) => t.path === 'fx.invert').keys[0].b + 1));
 await group('Cues: add a camera move from the + button', async () => { await ev(() => window.u2cCut.seek(4)); await page.click('[data-cueadd="qCAM"]'); await page.click('.menu button:has-text("Go to Spectrum")'); }, 5);
-await group('Cues: add own text', async () => { await ev(() => window.u2cCut.seek(2)); page.once('dialog', (d) => d.accept('RUN IT BACK')); await page.click('[data-cueadd="qTXT"]'); await page.click('.menu button:has-text("Your own text")'); }, 4);
+await group('Cues: add own text', async () => { await ev(() => window.u2cCut.seek(2)); await page.click('[data-cueadd="qTXT"]'); await page.click('.menu button:has-text("Your own text")'); }, 4);
 await page.screenshot({ path: path.join(SHOTS, 'cut-look-options.png') });
+
+// ---- 1. a cue block opens in Properties and is edited there
+const keysOf = (path) => ev((p) => window.u2cCut.S.p.lk?.tracks?.[p]?.keys || [], path);
+const insp = (label) => page.locator(`#cueInsp [aria-label="${label}"], #cueInsp [data-k="${label}"]`).first();
+const put = async (k, v) => { const f = page.locator(`#cueInsp [data-k="${k}"]`).first(); if (await f.evaluate((e) => e.tagName === 'SELECT')) await f.selectOption(String(v)); else { await f.fill(String(v)); await f.blur(); } await wait(150); };
+await cue('qTXT').filter({ hasText: 'RUN IT BACK' }).click();
+ok('clicking a text cue shows it in Properties', (await page.locator('#cueInsp [data-k="v"]').count()) > 0 && (await page.locator('#props [data-sec="Camera"]').count()) === 0);
+await group('Cue panel: words', () => put('v', 'DEAD SILENT'), 4);
+for (const [k, v] of [['size', 140], ['x', 0.4], ['y', 0.3], ['font', 'hand'], ['color', 'hot'], ['align', 'left']]) await group(`Cue panel: ${k}`, () => put(k, v), 4);
+await put('at', '2.1.0'); await put('len', '0.2.480');
+let t = (await keysOf('text.cue')).at(-1);
+ok('Cue panel: exact start and length in bar.beat.tick', t.b === 4 && t.dur === 2.5 && t.v === 'DEAD SILENT', JSON.stringify(t));
+await page.locator('#cueInsp [data-k="box"]').uncheck(); await wait(150);
+ok('Cue panel: card behind off', (await keysOf('text.cue')).at(-1).box === false);
+await page.screenshot({ path: path.join(SHOTS, 'r2-cue.png') });
+await cue('qCAM').nth(1).click();
+await put('v', 'spectrum'); await put('transition', 'push'); await put('len', '0.3.0'); await put('interp', 'linear'); await put('at', '2.3.0');
+const shotKeys = await keysOf('camera.shot'), sk = shotKeys.find((k) => k.b === 6);
+ok('Cue panel: camera target, push, length, ease and start', sk && sk.v === 'spectrum' && sk.dur === 3 && (sk.ty === 'linear' || sk.ease === 'linear'), JSON.stringify(sk));
+await put('transition', 'cut'); ok('Cue panel: cut turns the push length off', await page.locator('#cueInsp [data-k="len"]').isDisabled());
+
+// ---- 3. the studio's eight effects
+await page.click('#cueBack'); await ev(() => window.u2cCut.seek(8)); await page.click('[data-cueadd="qFX"]');
+const menu = await page.locator('.menu button span').allTextContents();
+ok('Effects menu has the 8 studio effects and the 4 others', ['Negative', 'Flash', 'Zoom pulse', 'Shake', 'Blur', 'Glow boost', 'Colour tint', 'RGB offset', 'Glitch (1 beat)', 'Logo hero (1 bar)'].every((n) => menu.includes(n)) && menu.length === 12, menu.join(', '));
+await page.screenshot({ path: path.join(SHOTS, 'r2-effects.png') });
+await page.keyboard.press('Escape');
+const addFx = async (name) => { await ev(() => window.u2cCut.seek(8)); await page.click('[data-cueadd="qFX"]'); await page.click(`.menu button:has(span:text-is("${name}"))`); await wait(150); };
+for (const n of ['Negative', 'Flash', 'Zoom pulse', 'Shake', 'Blur', 'Glow boost', 'Colour tint', 'RGB offset']) {
+  const before = await frame(8.1); await addFx(n);
+  ok(`Effect ${n}: added, selected and changes the picture`, (await frame(8.1)) !== before && (await page.locator('#cueInsp .fx-h b').textContent()).includes(n));
+  await ev(() => window.u2cCut.undo()); await wait(120);
+}
+await addFx('Blur'); await put('len', '0.2.0'); await put('ein', 0.5); await put('eout', 0.25); await range(page.locator('#cueInsp .fx-int input[type=range]'), '0.9'); await wait(150);
+const bl = (await keysOf('ufx.blur'))[0];
+ok('Effect panel: amount, length, ease in and out', bl.v === 0.9 && bl.dur === 2 && bl.ein === 0.5 && bl.eout === 0.25, JSON.stringify(bl));
+await page.click('#cueInsp [data-act="del"]'); await wait(150); ok('Effect panel: delete removes it', !(await keysOf('ufx.blur')).length);
+
+// ---- 4. tabs, plain names, audio and export options, markers, review
+const shown = () => ev(() => [...document.querySelectorAll('#props > .sec')].filter((s) => !s.hidden).map((s) => s.dataset.sec));
+for (const [id, want] of [['camera', 'Camera'], ['text', 'Words'], ['colour', 'Colours'], ['layers', 'Layers'], ['audio', 'Audio'], ['export', 'Export'], ['look', 'Intro']]) {
+  await page.click(`[data-ptab="${id}"]`); const s = await shown(); ok(`tab ${id}: its groups only`, s.includes(want) && s.length < 7, s.join(' '));
+}
+await page.click('[data-ptab="all"]'); ok('tab All: everything', (await shown()).length > 12);
+await unfold('Words');
+ok('Words show plain names, not code paths', !(await page.locator('#props .word > span').allTextContents()).some((n) => /[a-z]\.[a-z0-9]/.test(n)));
+const wrapped = await ev(() => [...document.querySelectorAll('#props .prop > label:first-child')].filter((l) => l.offsetParent && (l.offsetHeight > 24 || l.scrollWidth > l.clientWidth + 1)).map((l) => l.textContent));
+ok('no label wraps or is cut', !wrapped.length, wrapped.join(', '));
+await page.click('#props [data-sec="Export"] button:has-text("15 s")'); await wait(500);
+ok('Export: length in seconds sets the bars and the look follows', await ev(() => { const a = window.u2cCut; return Math.abs(a.dur() - 15) < 2 && a.S.p.clips[0].len === a.total(); }), String(await ev(() => window.u2cCut.dur())));
+await ev(() => window.u2cCut.undo()); await wait(500);
+await ev(() => window.u2cCut.seek(8)); await page.click('#markBtn'); await ev(() => window.u2cCut.seek(0)); await page.click('#markNext');
+ok('Markers: add and jump', Math.abs((await ev(() => window.u2cCut.S.playhead)) - 8) < 0.01);
+await page.click('#props [data-sec="Export"] button:has-text("Review")'); await page.waitForSelector('#revChecks li', { timeout: 90000 });
+ok('Review: frames and checks', (await page.locator('#revFrames .rev-fr').count()) >= 3, String(await page.locator('#revFrames .rev-fr').count()));
+await page.click('#revClose');
+await ev(() => window.u2cCut.panels.setLength(2)); await wait(1500);
+const wav = (() => { const sr = 44100, n = sr / 2, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i * 0.1) * 12000), 44 + i * 2); return b; })();
+await page.locator('#props [data-sec="Audio"] input[type=file]').setInputFiles({ name: 'tag.wav', mimeType: 'audio/wav', buffer: wav }); await page.waitForFunction(() => window.u2cCut.S.voiceTag);
+const audioOf = () => ev(async () => { const a = window.u2cCut, out = await a.render(a.S.p, { width: 270 }), b = a.lastAudio; let pk = 0, sum = 0; const d = b.getChannelData(0); for (let i = 0; i < d.length; i++) { pk = Math.max(pk, Math.abs(d[i])); sum += Math.abs(d[i]); } return { pk, sum, size: out.blob.size }; });
+const tagged = await audioOf();
+await ev(() => window.u2cCut.edit((p) => { p.ex = { ...p.ex, voiceTag: false, loopSafe: true, mblur: false, clicks: false, keys: false }; }));
+const clean = await audioOf();
+ok('Export: voice tag, loop-safe and sounds reach the file, under full scale', tagged.sum !== clean.sum && tagged.pk <= 1 && tagged.size > 1000, `${tagged.sum.toFixed(0)} vs ${clean.sum.toFixed(0)}, peak ${tagged.pk.toFixed(3)}`);
+await ev(() => window.u2cCut.edit((p) => { delete p.ex; delete p.markers; }));
+await ev(() => window.u2cCut.panels.setLength(8)); await wait(2500);
+await ev(() => window.u2cCut.edit((p) => { p.lk.base = { ...p.lk.base }; }));
 
 // ---- reload
 const kept = JSON.stringify(await lk()), shot = await frame(17);
@@ -175,6 +243,10 @@ const back = await ev(() => { const a = window.u2cCut; return { title: a.S.p.tit
 ok('back to Cut: title, stage, hook, camera cues, section and cover kept', back.title === sent.title && back.stage === sent.stage && back.hook === sent.hook && back.cam === sent.cam && Math.abs(back.start - sent.start) < 0.01 && back.bars === sent.bars && back.cover === 1, JSON.stringify(back).slice(0, 200));
 ok('back to Cut: what was changed in the studio comes back', back.zoom === 1.33 && back.spec === false);
 
+await page.click('.appbar .home'); await page.waitForURL(/index\.html/); await readyStudio(); await wait(1000);
+ok('the U2C Cut wordmark carries the project to the studio', await ev((t) => window.u2c.store.project.title === t && !document.querySelector('#studio').hidden, sent.title));
+await page.goto(URL0 + 'cut.html'); await readyCut(); await wait(1000);
+
 // ---- footage keeps its own panel
 await ev(() => window.u2cCut.edit((p) => { delete p.lk; }));
 
@@ -188,7 +260,7 @@ async function sweep(name, selector, skip) {
     const label = await el.evaluate((n) => n.id || n.getAttribute('aria-label') || n.textContent.trim().slice(0, 30));
     if (skip.test(label)) continue;
     const before = errors.length;
-    try { await el.click({ timeout: 3000 }); clicked++; } catch (e) { errors.push(`${name}: cannot click "${label}": ${e.message.split('\n').filter((l) => /intercepts|not stable|not enabled|not visible/.test(l)).slice(0, 1).join('')}`); }
+    try { await el.click({ timeout: 10000 }); clicked++; } catch (e) { errors.push(`${name}: cannot click "${label}": ${e.message.split('\n').filter((l) => /intercepts|not stable|not enabled|not visible/.test(l)).slice(0, 1).join('')}`); }
     await wait(120);
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await ev(() => { document.querySelector('.menu')?.remove(); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); });

@@ -4,13 +4,14 @@
 import { generateSheet } from '../cues/generate.js';
 import { parseSheet, serializeSheet, defaultEase, mergeDeep, flattenTags, newId } from '../cues/schema.js';
 import { DEFAULT_TAGS } from '../v8/tags.js';
+import { UFX_PATHS } from '../v8/usereffects.js';
 
 export const CUE_PATHS = {
   CAM: ['camera.shot'],
   TXT: ['term.line', 'text.cue'],
-  FX: ['fx.invert', 'fx.glitch', 'fx.flash', 'logo.hero'],
+  FX: ['fx.invert', 'fx.glitch', 'fx.flash', 'logo.hero', ...UFX_PATHS],
 };
-export const CUE_KIND = { 'camera.shot': 'shot', 'term.line': 'clip', 'text.cue': 'clip', 'fx.invert': 'clip', 'fx.glitch': 'clip', 'fx.flash': 'event', 'logo.hero': 'clip' };
+export const CUE_KIND = { 'camera.shot': 'shot', 'term.line': 'clip', 'text.cue': 'clip', 'fx.invert': 'clip', 'fx.glitch': 'clip', 'fx.flash': 'event', 'logo.hero': 'clip', ...Object.fromEntries(UFX_PATHS.map((p) => [p, 'clip'])) };
 export const look = (src) => (String(src).startsWith('look:') ? String(src).slice(5) : null);
 export const opts = (p) => p.lk || {};
 

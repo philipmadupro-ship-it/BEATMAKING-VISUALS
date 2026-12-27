@@ -8,6 +8,9 @@ import { saveFile } from '../export/save.js';
 import { slug } from '../util/draw.js';
 import { timecode, openMenu } from './timeline.js';
 import { createLookPanel } from './lookpanel.js';
+import { createCueInspector } from './cueinsp.js';
+import { createOutPanel } from './outpanel.js';
+import { icon } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -24,6 +27,9 @@ function section(title, note = '', reset = null, closed = false) {
   if (reset) { const r = h(`<button class="reset" title="Reset ${title}" aria-label="Reset ${title}">Reset</button>`); r.onclick = reset; el.firstElementChild.append(r); }
   return el;
 }
+// the jump row above the properties: each tab shows its groups only
+const TABS = [['look', 'Look'], ['camera', 'Camera'], ['text', 'Text'], ['colour', 'Colour'], ['layers', 'Layers'], ['audio', 'Audio'], ['export', 'Export'], ['all', 'All']];
+const TAB_OF = { Look: 'look', Intro: 'look', Covers: 'look', Sequence: 'look', Markers: 'look', Camera: 'camera', Text: 'text', Words: 'text', Titles: 'text', Colours: 'colour', Colour: 'colour', Layers: 'layers', Audio: 'audio', Export: 'export' };
 const COLOURS = [['#ffffff', 'White'], ['#ffe14d', 'Yellow'], ['#e8473f', 'Red'], ['#101010', 'Black']];
 
 export function createPanels(app) {
@@ -91,6 +97,7 @@ export function createPanels(app) {
   function setSection(startBar, bars, keep = false, hand = startBar !== S.p.startBar || keep) {
     const n = S.track.bars.length; bars = Math.max(1, Math.min(bars, n)); startBar = Math.max(0, Math.min(startBar, n - bars));
     const shift = keep ? (startBar - S.p.startBar) * 4 : 0;
+    const whole = S.p.clips.filter((c) => String(c.src).startsWith('look:') && c.at < 1e-6 && c.len >= app.total() - 1e-6).map((c) => c.id);
     app.begin(); S.p.startBar = startBar; S.p.bars = bars; if (hand != null) S.p.hand = hand;
     if (!S.edited) { S.p = app.templated(S.p.template); startBar = S.p.startBar; }
     else {
@@ -98,19 +105,34 @@ export function createPanels(app) {
         const at = c.at - shift;
         if (at < 0) { c.len += at; if (app.mediaById(c.src)?.kind === 'video') c.in -= at * app.spb() * c.speed; c.at = 0; } else c.at = at;
       }
+      for (const c of S.p.clips) if (whole.includes(c.id)) c.len = bars * 4;
       S.p.clips = S.p.clips.filter((c) => c.len > 0.1); S.p.texts = S.p.texts.filter((c) => c.len > 0.1); app.clampToSection(S.p);
     }
     app.thumbsDirty = true; app.seek(Math.min(S.playhead - shift, bars * 4 - 1)); app.commit(); app.timeline.fit();
   }
   app.setSection = setSection;
-  const lookPanel = createLookPanel(app, { section, seg, hot, row, button, filePick });
+  const ui = { section, seg, hot, row, button, filePick }, out = createOutPanel(app, ui);
+  const lookPanel = createLookPanel(app, { ...ui, out }), cueInsp = createCueInspector(app);
+  let ptab = 'all';
+  /** The sticky tab row, and only the groups of the chosen tab. */
+  function tabs(box) {
+    const bar = h(`<nav class="ptabs" aria-label="Property groups">${TABS.map(([id, n]) => `<button data-ptab="${id}" aria-pressed="${id === ptab}">${n}</button>`).join('')}</nav>`);
+    const show = () => box.querySelectorAll(':scope > .sec, :scope > .hint, :scope > .row').forEach((el) => { el.hidden = ptab !== 'all' && TAB_OF[el.dataset.sec] !== ptab; });
+    bar.querySelectorAll('button').forEach((b) => (b.onclick = () => {
+      ptab = b.dataset.ptab;
+      // a group you jump to opens; "All" leaves each one as you left it
+      for (const t of Object.keys(TAB_OF)) if (ptab !== 'all' && TAB_OF[t] === ptab) { folded.delete(t); if (t === 'Words') folded.add('+' + t); }
+      saveFolded(); document.activeElement?.blur(); render(); box.scrollTop = 0;
+    }));
+    box.prepend(bar); show();
+  }
   let binKey = null;
   function bin() {
     const k = S.media.map((m) => m.id).join(); if (k === binKey) return; binKey = k;
     const box = $('#bin'); box.innerHTML = '';
     if (!S.media.length) { const e = h('<div class="empty">Drop footage or photos here.<br>They are cut to the beat as soon as they land.<div style="margin-top:8px"><label class="btn small" for="pick">Choose files</label></div></div>'); box.append(e); return; }
     for (const m of S.media) {
-      const el = h(`<div class="asset" draggable="true" tabindex="0" title="${esc(m.name)}: drag to the timeline, or double-click to add at the playhead"><img src="${m.thumb}" alt="" draggable="false"><button class="x" aria-label="Remove ${esc(m.name)}">✕</button><span><b>${esc(m.name)}</b><i>${m.kind === 'video' ? timecode(m.dur).slice(0, 5) : 'photo'}</i></span></div>`);
+      const el = h(`<div class="asset" draggable="true" tabindex="0" title="${esc(m.name)}: drag to the timeline, or double-click to add at the playhead"><img src="${m.thumb}" alt="" draggable="false"><button class="x" aria-label="Remove ${esc(m.name)}">${icon('close')}</button><span><b>${esc(m.name)}</b><i>${m.kind === 'video' ? timecode(m.dur).slice(0, 5) : 'photo'}</i></span></div>`);
       el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/u2c-media', m.id); e.dataTransfer.effectAllowed = 'copy'; });
       const add = () => app.timeline.addMedia(m.id, 'V1', Math.floor(S.playhead));
       el.addEventListener('dblclick', add); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } if (e.key === 'Delete') { e.preventDefault(); app.removeMedia(m.id); } });
@@ -147,18 +169,20 @@ export function createPanels(app) {
   // ---- properties
   function props() {
     const box = $('#props'); if (box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
-    const top = box.scrollTop, was = box.scrollHeight; box.innerHTML = ''; void was;
+    const top = box.scrollTop; box.innerHTML = '';
+    if (cueInsp.active()) { cueInsp.render(box); box.scrollTop = top; return; }
     const lookId = lookPanel.active(), one = lookId && S.p.clips.filter((c) => S.sel.has(c.id));
     if (lookId) {
       if (one.length) box.append(row(button('Delete clip', () => app.timeline.remove(false))));
       lookPanel.render(box, lookId);
       if (!one.length) sequenceProps(box);
+      tabs(box);
       box.scrollTop = top; return;
     }
     const clips = S.p.clips.filter((c) => S.sel.has(c.id)), text = S.p.texts.find((t) => S.sel.has(t.id));
     if (clips.length) clipProps(box, clips);
     else if (text) textProps(box, text);
-    else sequenceProps(box);
+    else { sequenceProps(box); out.audio(box); out.exportSection(box); tabs(box); }
     box.scrollTop = top;
   }
   function clipProps(box, clips) {
@@ -235,7 +259,7 @@ export function createPanels(app) {
     if (!found.size) words.append(h('<p class="hint">This template has no titles of its own.</p>'));
     const c = section('Colour', 'whole sequence', () => app.edit((q) => { q.grade = { bright: 1, contrast: 1, sat: 1 }; }));
     for (const [k, label] of [['bright', 'Exposure'], ['contrast', 'Contrast'], ['sat', 'Saturation']]) c.append(hot(label, p.grade[k] * 100, { min: 0, max: 200, unit: ' %', set: (v) => (S.p.grade[k] = v / 100) }));
-    box.append(s, words, c, h('<p class="hint">Select a clip or a title to edit it. Drag it in the picture to move it, drag a corner to resize, double-click a title to type.</p>'));
+    box.append(s, words, c); out.markers(box); box.append(h('<p class="hint">Select a clip or a title to edit it. Drag it in the picture to move it, drag a corner to resize, double-click a title to type.</p>'));
   }
   /** Back to the automatic place: the template's lead before the drop. */
   function jump() {
@@ -344,7 +368,7 @@ export function createPanels(app) {
 
     const list = section('Lines', String(p.captions.length));
     for (const l of p.captions) {
-      const r = h(`<div class="capline" data-line="${l.id}"><button title="Go to this line">${timecode(Math.max(0, l.s + cs.offset - app.startSec())).slice(0, 5)}</button><input class="field" value="${esc(l.words.map((w) => w.w).join(' '))}" aria-label="Caption line"><button aria-label="Delete line">✕</button></div>`);
+      const r = h(`<div class="capline" data-line="${l.id}"><button title="Go to this line">${timecode(Math.max(0, l.s + cs.offset - app.startSec())).slice(0, 5)}</button><input class="field" value="${esc(l.words.map((w) => w.w).join(' '))}" aria-label="Caption line"><button aria-label="Delete line">${icon('close')}</button></div>`);
       const [go2, input, del] = r.children;
       go2.onclick = () => app.seek((l.s + cs.offset - app.startSec()) / app.spb() + 0.01);
       input.onkeydown = (e) => { if (e.key === 'Enter' && !tap) input.blur(); };
@@ -484,6 +508,6 @@ export function createPanels(app) {
   function render() { if (!S.track) return; beatcard(); bin(); templates(); props(); captions(); $('#snapStep').value = String(S.p.snap); }
   let lastLine = null;
   function tick() { const t = app.startSec() + S.playhead * app.spb() - S.p.capStyle.offset, l = S.p.captions.find((q) => t >= q.s && t < q.e)?.id || null; if (l !== lastLine) { lastLine = l; document.querySelectorAll('.capline').forEach((r) => r.classList.toggle('on', r.dataset.line === l)); } }
-  const unfold = (title) => { folded.delete(title); folded.add('+' + title); saveFolded(); document.activeElement?.blur(); render(); document.querySelector(`#props [data-sec="${title}"]`)?.scrollIntoView({ block: 'start' }); };
-  return { render, tick, showTab, importLyrics, unfold, setLength: (n) => setSection(S.p.startBar, n, false, null), renderProps: props };
+  const unfold = (title) => { if (ptab !== 'all' && TAB_OF[title] !== ptab) ptab = 'all'; folded.delete(title); folded.add('+' + title); saveFolded(); document.activeElement?.blur(); render(); document.querySelector(`#props [data-sec="${title}"]`)?.scrollIntoView({ block: 'start' }); };
+  return { render, tick, showTab, importLyrics, unfold, setLength: (n) => setSection(S.p.startBar, n, false, null), renderProps: props, lookId: () => lookPanel.active() || (S.p.clips.map((c) => /^look:(.*)/.exec(c.src)?.[1]).find(Boolean) ?? null) };
 }

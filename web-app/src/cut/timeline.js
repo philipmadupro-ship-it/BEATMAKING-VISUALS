@@ -1,6 +1,8 @@
 // The timeline: ruler in bars, video / text / caption lanes, audio lanes, tools (Selection, Razor, Slip, Hand).
 import { CUE_PATHS, CUE_KIND, look as lookOf, cueKeys, setCues } from './lookopts.js';
 import { LAYOUT, WINDOW_LABELS } from '../v8/layout.js';
+import { UFX, UFX_TYPES, isUfx } from '../v8/usereffects.js';
+import { icon } from './icons.js';
 import { VIDEO_LANES, activeAt, snapBeat, splitClip, trimClip, removeClips, overwrite, uid, clipDefaults, MIN_LEN } from './model.js';
 
 const $ = (s) => document.querySelector(s);
@@ -51,6 +53,7 @@ export function createTimeline(app) {
     if (path === 'camera.shot') return k.v === 'wide' ? 'Wide' : WINDOW_LABELS[k.v] || String(k.v);
     if (path === 'term.line') return typeof k.v === 'number' ? (sheet.tags.social?.terminal?.[k.v] ?? app.looks.defaults.social.terminal[k.v] ?? 'line') : String(k.v);
     if (path === 'text.cue') return String(k.v);
+    if (isUfx(path)) return UFX_TYPES[path.slice(4)]?.name || path;
     return { 'fx.invert': 'Negative', 'fx.glitch': 'Glitch', 'fx.flash': 'Flash', 'logo.hero': 'Logo hero' }[path];
   };
   const filled = (t) => String(t).replace(/\{titleWord\}/g, S.p.title.split(/\s+/)[0].toUpperCase()).replace(/\{[Tt]itle\}/g, S.p.title).replace(/\{bpm\}/g, Math.round(S.track.bpm)).replace(/\{key\}/g, app.key());
@@ -65,6 +68,10 @@ export function createTimeline(app) {
         out.push({ id: `q|${path}|${i}`, lane, at, len: Math.max(0.25, Math.min(total, k.b + len) - at), kind: 'cue', ref: { path, index: i, k, name: filled(cueName(path, k, sheet)) } });
       });
     }
+    // effects that overlap share the row's height, so none of them hides another
+    const ends = [];
+    for (const i of out.filter((q) => q.lane === 'qFX').sort((a, b) => a.at - b.at)) { let r = ends.findIndex((e) => e <= i.at + 1e-6); if (r < 0) r = ends.length; ends[r] = i.at + i.len; i.row = r; }
+    for (const i of out) if (i.lane === 'qFX') i.rows = ends.length;
     return out;
   }
   function editCues(path, fn) {
@@ -82,11 +89,22 @@ export function createTimeline(app) {
   /** Add a cue at beat b: a menu of what this row can hold. */
   function addCue(lane, b, x, y) {
     const at = Math.max(0, Math.min(Math.floor(b * 4) / 4, app.total() - 0.25)), look = cueLook(), aspect = S.p.aspect === '169' ? '169' : '916';
-    const add = (path, key) => () => { editCues(path, (keys) => { const same = keys.findIndex((q) => Math.abs(q.b - at) < 1e-6); if (same >= 0 && path === 'camera.shot') keys.splice(same, 1); keys.push({ b: at, ...key }); }); app.status('Cue added. Drag it to move it, Delete removes it.'); };
+    const add = (path, key, focus = false) => () => {
+      const sheet = cueSheet(); if (!sheet) return;
+      const keys = cueKeys(sheet, path), same = keys.findIndex((q) => Math.abs(q.b - at) < 1e-6), mine = { b: at, ...key };
+      if (same >= 0 && path === 'camera.shot') keys.splice(same, 1);
+      keys.push(mine); keys.sort((a, b) => a.b - b.b);
+      app.edit((p) => { setCues(p, sheet, path, keys); S.sel.clear(); S.sel.add(`q|${path}|${keys.indexOf(mine)}`); });
+      app.panels.showTab('right', 'props');
+      if (S.playhead < at || S.playhead >= at + 1) app.seek(at);
+      if (focus) { const a = document.querySelector('#cueInsp textarea'); if (a) { a.focus(); a.select(); } }
+      app.status('Cue added. Edit it in Properties, drag it to move it, Delete removes it.');
+    };
     let items;
     if (lane === 'qCAM') items = ['wide', ...Object.keys(LAYOUT[look][aspect])].map((w) => [w === 'wide' ? 'Back to wide' : 'Go to ' + (WINDOW_LABELS[w] || w), add('camera.shot', { v: w, transition: 'push', dur: 2, ease: 'spring' })]);
-    else if (lane === 'qTXT') items = [...[0, 1, 2, 3].map((n) => [`Terminal line ${n + 1}`, add('term.line', { v: n, dur: 4 })]), ['Your own text…', () => { const v = prompt('Text on screen', 'RUN IT BACK'); if (v) add('text.cue', { v, dur: 4 })(); }]];
-    else items = [['Negative (1 bar)', add('fx.invert', { v: true, dur: 4 })], ['Glitch (1 beat)', add('fx.glitch', { v: 0.5, dur: 1 })], ['Flash (1 frame)', add('fx.flash', { v: 1 })], ['Logo hero (1 bar)', add('logo.hero', { v: true, dur: 4 })]];
+    else if (lane === 'qTXT') items = [...[0, 1, 2, 3].map((n) => [`Terminal line ${n + 1}`, add('term.line', { v: n, dur: 4 })]), ['Your own text', add('text.cue', { v: 'RUN IT BACK', dur: 4, x: 0.5, y: 0.5, size: 64, font: 'sans', color: 'ink', align: 'center', box: true }, true)]];
+    else items = [...UFX.map(([id, name, , v, dur]) => [name, add('ufx.' + id, { v, dur, ein: 0, eout: dur >= 2 ? 0.5 : 0, ...(id === 'tint' ? { col: '#ff3b6b' } : {}) })]), null,
+      ['Negative, hard (1 bar)', add('fx.invert', { v: true, dur: 4 })], ['Glitch (1 beat)', add('fx.glitch', { v: 0.5, dur: 1 })], ['Flash (1 frame)', add('fx.flash', { v: 1 })], ['Logo hero (1 bar)', add('logo.hero', { v: true, dur: 4 })]];
     openMenu(x, y, items);
   }
   /** Everything that sits on a lane, as {id, lane, at, len, kind, ref}. */
@@ -111,10 +129,10 @@ export function createTimeline(app) {
     const name = LANE_NAME[l] || (l[0] === 'T' ? '' : l);
     if (l[0] === 'q') {
       const edited = CUE_PATHS[CUE_LANES[l]].some((p) => S.p.lk?.tracks?.[p]);
-      return `<div class="lab cue" data-lane="${l}" style="height:${h}px">${name}<span>${edited ? `<button data-cuereset="${l}" title="Back to the generated cues" aria-label="Reset ${name} cues">↺</button>` : ''}<button data-cueadd="${l}" title="Add a cue at the playhead" aria-label="Add ${name} cue">+</button></span></div>`;
+      return `<div class="lab cue" data-lane="${l}" style="height:${h}px">${name}<span>${edited ? `<button data-cuereset="${l}" title="Back to the generated cues" aria-label="Reset ${name} cues">${icon('reset')}</button>` : ''}<button data-cueadd="${l}" title="Add a cue at the playhead" aria-label="Add ${name} cue">+</button></span></div>`;
     }
     const btn = l[0] === 'A' ? `<button data-mute="${AUDIO_KEY[l]}" aria-pressed="${!!(S.p.mute || {})[AUDIO_KEY[l]]}" title="${(S.p.mute || {})[AUDIO_KEY[l]] ? 'Unmute' : 'Mute'} this track" aria-label="Mute ${name}">M</button>`
-      : l[0] === 'T' && l !== 'T1' ? '' : `<button data-hide="${l}" aria-pressed="${!(S.p.hidden || {})[l]}" title="Show or hide this track" aria-label="Show ${name}">👁</button>`;
+      : l[0] === 'T' && l !== 'T1' ? '' : `<button data-hide="${l}" aria-pressed="${!(S.p.hidden || {})[l]}" title="Show or hide this track" aria-label="Show ${name}">${icon((S.p.hidden || {})[l] ? 'eyeOff' : 'eye')}</button>`;
     return `<div class="lab" data-lane="${l}" style="height:${h}px">${name}${btn}<i class="rs" title="Drag to resize the track, double-click to reset"></i></div>`;
   }
 
@@ -154,7 +172,28 @@ export function createTimeline(app) {
       g.fillStyle = bar ? '#9a9a9a' : '#4a4a4a'; g.fillRect(x, bar ? 22 : 28, 1, bar ? 12 : 6);
       if (bar && (z() > 9 || b % 16 === 0)) { g.fillStyle = '#9a9a9a'; g.fillText(String(S.p.startBar + b / 4 + 1), x + 3, 22); }
     }
+    for (const m of markers()) { const x = m.b * z() - x0; g.fillStyle = '#c8a84b'; g.beginPath(); g.moveTo(x - 5, 12); g.lineTo(x + 5, 12); g.lineTo(x, 20); g.fill(); g.fillRect(x, 12, 1, 22); }
   }
+  // ---- markers: kept in song seconds (they belong to the beat), shown on the ruler
+  const markBeat = (m) => (m.s - app.startSec()) / app.spb();
+  const markers = () => (S.p.markers || []).map((m) => ({ ...m, b: markBeat(m) })).filter((m) => m.b > -1e-6 && m.b < app.total()).sort((a, b) => a.b - b.b);
+  function addMarker() {
+    const s = app.startSec() + S.playhead * app.spb();
+    if ((S.p.markers || []).some((m) => Math.abs(m.s - s) < 0.05)) return app.status('There is already a marker here.');
+    app.edit((p) => { p.markers = [...(p.markers || []), { id: uid('m'), s, label: `Marker ${(p.markers || []).length + 1}` }]; });
+    app.status('Marker added. Shift+[ and Shift+] jump between markers.');
+  }
+  function jumpMarker(dir) {
+    const list = markers(), m = dir > 0 ? list.find((q) => q.b > S.playhead + 1e-3) : list.reverse().find((q) => q.b < S.playhead - 1e-3);
+    if (!m) return app.status(dir > 0 ? 'No marker after this point.' : 'No marker before this point.');
+    app.seek(m.b); app.status(m.label);
+  }
+  ruler.addEventListener('contextmenu', (e) => {
+    const m = markers().find((q) => Math.abs(q.b - beatAt(e)) * z() < 8); if (!m) return;
+    e.preventDefault(); openMenu(e.clientX, e.clientY, [[`Delete ${m.label}`, () => app.edit((p) => { p.markers = p.markers.filter((q) => q.id !== m.id); })]]);
+  });
+  app.addMarker = addMarker;
+
   function render() {
     if (!S.track) return;
     const list = drag?.lanes || laneList(), total = app.total(), all = items();
@@ -171,7 +210,7 @@ export function createTimeline(app) {
     drawRuler(); playhead();
   }
   function itemHtml(i) {
-    if (i.kind === 'cue') return `<div class="item cue${i.ref.path === 'camera.shot' && i.ref.k.v === 'wide' ? ' wide' : ''}${S.sel.has(i.id) ? ' sel' : ''}" data-id="${i.id}" style="left:${i.at * z()}px;width:${Math.max(3, i.len * z() - 1)}px" title="${esc(i.ref.name)}: drag to move, Delete removes"><span>${esc(i.ref.name)}</span>${CUE_KIND[i.ref.path] === 'clip' ? '<i class="h r"></i>' : ''}</div>`;
+    if (i.kind === 'cue') return `<div class="item cue${i.ref.path === 'camera.shot' && i.ref.k.v === 'wide' ? ' wide' : ''}${S.sel.has(i.id) ? ' sel' : ''}" data-id="${i.id}" style="left:${i.at * z()}px;width:${Math.max(3, i.len * z() - 1)}px${i.rows > 1 ? `;top:calc(${(i.row / i.rows) * 100}% + 1px);bottom:calc(${((i.rows - i.row - 1) / i.rows) * 100}%)` : ''}" title="${esc(i.ref.name)}: click to edit, drag to move, Delete removes"><span>${esc(i.ref.name)}</span>${CUE_KIND[i.ref.path] === 'clip' ? '<i class="h r"></i>' : ''}</div>`;
     const c = i.ref, m = i.kind === 'clip' && app.mediaById(c.src), look = i.kind === 'clip' && String(c.src).startsWith('look:');
     const name = i.kind === 'text' ? (c.kind === 'bar' ? 'Progress bar' : c.kind === 'dots' ? 'Beat dots' : c.text) : i.kind === 'caption' ? c.words.map((w) => w.w).join(' ') : look ? 'U2C ' + c.src.slice(5).toUpperCase() : m ? m.name : 'missing';
     const extra = m ? `;background-image:url(${m.thumb})` : '';
@@ -276,7 +315,7 @@ export function createTimeline(app) {
         S.sel.clear(); S.sel.add(id);
         const r = el.getBoundingClientRect(), resize = CUE_KIND[it.ref.path] === 'clip' && r.right - e.clientX < Math.min(7, r.width / 3);
         drag = { mode: 'cue', resize, id, path: it.ref.path, index: it.ref.index, x: e.clientX, start: beatAt(e), moved: false };
-        app.panels.render(); render(); lanes.setPointerCapture(e.pointerId); return;
+        app.panels.showTab('right', 'props'); render(); app.draw(); lanes.setPointerCapture(e.pointerId); return;
       }
       if (S.tool === 'c') { splitAt(snap(beatAt(e), new Set([id])), id); return; }
       if (e.shiftKey) { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); app.changed(); return; }
@@ -442,7 +481,7 @@ export function createTimeline(app) {
   const setSnap = (on) => { S.snapOn = on; $('#snapBtn').setAttribute('aria-pressed', on); };
   const cutPoints = () => [...new Set([0, ...S.p.clips.flatMap((c) => [c.at, c.at + c.len])])].sort((a, b) => a - b);
   function help() {
-    const dlg = $('#dlg'), keys = [['Space, J K L', 'Play, back a bar, stop, play'], ['← →  (Shift)', 'One frame (five)'], ['↑ ↓', 'Previous / next cut'], ['Home End', 'Start / end'], ['I  O', 'Section starts / ends at the playhead'],
+    const dlg = $('#dlg'), keys = [['Space, J K L', 'Play, back a bar, stop, play'], ['← →  (Shift)', 'One frame (five)'], ['↑ ↓', 'Previous / next cut'], ['Home End', 'Start / end'], ['I  O', 'Section starts / ends at the playhead'], ['M, Shift+[ ]', 'Add a marker, jump between markers'],
       ['V C Y H', 'Selection, Razor, Slip, Hand'], ['S', 'Snap on / off'], ['Ctrl+K', 'Split at the playhead'], ['Del, Shift+Del', 'Delete, ripple delete'], ['Ctrl+C X V D', 'Copy, cut, paste, duplicate'], ['Alt+drag', 'Drag a copy'], ['Alt+← →', 'Nudge selection one snap step'], ['Ctrl+Z, Shift+Ctrl+Z', 'Undo, redo'], ['+  −  \\', 'Zoom in, out, fit'], ['Ctrl+wheel', 'Zoom the timeline at the pointer'], ['Right-click', 'Clip and track actions']];
     dlg.innerHTML = `<h2>Keyboard shortcuts</h2><dl class="keys">${keys.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><div class="row" style="justify-content:flex-end;margin:10px 0 0"><button class="btn" id="helpClose">Close</button></div>`;
     dlg.querySelector('#helpClose').onclick = () => dlg.close(); dlg.showModal();
@@ -462,6 +501,7 @@ export function createTimeline(app) {
   $('#splitBtn').onclick = () => splitAt(S.playhead);
   $('#delBtn').onclick = () => remove(false);
   $('#helpBtn').onclick = help;
+  $('#markBtn').onclick = addMarker; $('#markPrev').onclick = () => jumpMarker(-1); $('#markNext').onclick = () => jumpMarker(1);
   const frame = () => 1 / 30 / app.spb();
   $('#play').onclick = () => app.toggle();
   $('#toStart').onclick = () => app.seek(0); $('#toEnd').onclick = () => app.seek(app.total());
@@ -484,6 +524,8 @@ export function createTimeline(app) {
     else if (k === 'k') { if (app.clock.playing) app.toggle(); }
     else if (k === 'l') { if (!app.clock.playing) app.toggle(); }
     else if (k === 'j') app.seek(S.playhead - 4);
+    else if (k === 'm') addMarker();
+    else if (e.shiftKey && (k === '{' || k === '}' || e.code === 'BracketLeft' || e.code === 'BracketRight')) jumpMarker(k === '{' || e.code === 'BracketLeft' ? -1 : 1);
     else if (k === 'i') mark('in');
     else if (k === 'o') mark('out');
     else if (k === 'arrowleft') app.seek(S.playhead - frame() * (e.shiftKey ? 5 : 1));
@@ -504,5 +546,5 @@ export function createTimeline(app) {
     if (used) e.preventDefault();
   });
   const watch = new ResizeObserver(() => S.track && render()); watch.observe(scroll); watch.observe(main);
-  return { render, playhead, fit, setZoom, splitAt, remove, addMedia };
+  return { render, playhead, fit, setZoom, splitAt, remove, addMedia, markers, removeCues, cueSheet };
 }
