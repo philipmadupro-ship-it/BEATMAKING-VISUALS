@@ -38,13 +38,30 @@ export function analyzeBuffer(buffer, meta, { onQuick, onProgress } = {}) {
   });
 }
 export async function decodeFile(file, ac) { const ab = await file.arrayBuffer(); return await ac.decodeAudioData(ab); }
+// "Fm", "f#min", "Bbmaj", "Csmin" (s = sharp). The key is written like the analysis writes it: sharps, "A min" / "F# maj".
+const KEY_TOKEN = /^([a-g])(#|b|s)?(m|min|maj|minor|major)$/i;
+function keyName(note, acc, mode) {
+  const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const i = names.indexOf(note.toUpperCase()) + (!acc ? 0 : acc.toLowerCase() === 'b' ? -1 : 1);
+  return names[(i + 12) % 12] + (/^maj/i.test(mode) || mode === 'M' ? ' maj' : ' min');
+}
 export function metaFromFilename(name) {
   const base = name.replace(/\.[^.]+$/, ''); const m = base.match(/(?:^|[^\d])(\d{2,3})\s?(?:bpm)?(?![\d])/i); const bpm = m && +m[1] >= 60 && +m[1] <= 200 && /bpm|[-_ ]\d{2,3}$/i.test(base) ? +m[1] : null;
   // title: drop BPM and key tokens ("-fmin-128", "_140bpm", "F#m") and separators
   const isBpm = (w) => { const q = w.match(/^(\d{2,3})(bpm)?$/i); return !!q && +q[1] >= 60 && +q[1] <= 200; };
-  const words = base.split(/[-_\s]+/).filter((w) => w && !isBpm(w) && !/^[a-g](#|b|s)?(m|min|maj|minor|major)$/i.test(w) && !/^bpm$/i.test(w));
+  const all = base.split(/[-_\s]+/).filter(Boolean);
+  let key = null; const used = new Set();
+  for (let i = 0; i < all.length && !key; i++) {
+    const w = all[i].replace(/^[([]|[)\]]$/g, ''), next = (all[i + 1] || '').replace(/[)\]]$/, '');
+    // a key sits at the end or beside the tempo: "I Am Him" and "A Major Problem" are titles
+    const tagged = (j) => j >= all.length || isBpm(all[j]) || /^bpm$/i.test(all[j]);
+    let q = KEY_TOKEN.exec(w);
+    if (q) { if (q[2] || q[3].length > 1 || tagged(i + 1) || (i > 0 && tagged(i - 1))) { key = keyName(q[1], q[2], q[3]); used.add(i); } }
+    else if ((q = /^([A-G])(#|b)?$/.exec(w)) && /^(m|min|maj|minor|major)$/i.test(next) && (q[2] || tagged(i + 2))) { key = keyName(q[1], q[2], next); used.add(i).add(i + 1); }
+  }
+  const words = all.filter((w, i) => !used.has(i) && !isBpm(w) && !KEY_TOKEN.test(w) && !/^bpm$/i.test(w));
   const title = words.join(' ').trim() || base;
-  return { name, title, bpm, bpmSource: bpm ? 'from file name' : 'detected' };
+  return { name, title, bpm, key, bpmSource: bpm ? 'from file name' : 'detected' };
 }
 
 /** 16-bar 140 BPM trap sketch in F# minor, rendered offline so the app opens with something to look at. */

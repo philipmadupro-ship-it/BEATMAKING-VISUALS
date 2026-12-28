@@ -55,7 +55,9 @@ export function createFilm({ D, assets, aspect = '916' }) {
   const ringOf = (id) => { const h = LAYOUT[LOOK][aspect].stage, r = LAYOUT[LOOK][aspect][id]; if (!h || !r) return 0; const d = Math.hypot(r[0] + r[2] / 2 - h[0] - h[2] / 2, r[1] + r[3] / 2 - h[1] - h[3] / 2); return Math.min(7, Math.round(d / (port ? 260 : 380))); };
   const winOpen = (id) => { if (IB && (id === 'now' || id === 'stage')) return 0;
     if (IB && LOOK === 'player' && openBeat(LOOK, aspect, id) < 0) return V(`win.${id}.open`, IB + U.s16 + Math.min(3, Math.max(0, ringOf(id) - 1)) * U.t32);   // v13: the cover card is already there at the cut (the intro push ends on it), it does not build in
-    const d = openBeat(LOOK, aspect, id); return V(`win.${id}.open`, IB ? (d < 0 ? IB : d + IB) : d); };
+    // after a 2-bar opening each look builds its bench in its own way: exe slams one window per half beat, scope opens its screens one per 16th, lab rules its outlines one per 16th
+    const d = openBeat(LOOK, aspect, id), at = IB && d < 0 && LOOK !== 'player' ? IB - 1.25 + Math.max(0, IDS.indexOf(id)) * 0.25 : IB ? (d < 0 ? IB : d + IB) : d;
+    return V(`win.${id}.open`, at); };
   const REV_W = 30, REV_TS = 6.64 / REV_W, REV_N = 1 - (1 + REV_W * REV_TS) * Math.exp(-REV_W * REV_TS);   // omega 30 rad/s: 99 % at 0.22 s, normalised to land exactly on 1
   const cdSpring = (tau) => (tau <= 0 ? 0 : tau >= REV_TS ? 1 : (1 - (1 + REV_W * tau) * Math.exp(-REV_W * tau)) / REV_N);
   /** v25 player: {a: container 0..1, k: content 0..1}, a pure function of t (open beat + win.visible keys). */
@@ -486,8 +488,12 @@ export function createFilm({ D, assets, aspect = '916' }) {
       c.restore(); return;
     }
     const n = openStep(id, t); if (n <= 0) return;
-    const cr = chrome(id, r, n, t, Sx, active); if (!cr) return;
-    cardBody(id, r, cr, t, n >= 6 ? 1 : n === 5 ? 0.66 : n === 4 ? 0.33 : 0, Sx);
+    // the entrance has the look's own movement: exe windows slam down to size, scope screens unroll from their centre line
+    const u = clamp((t - T(winOpen(id))) / T(0.5)), e = u >= 1 ? 1 : 1 - Math.pow(2, -10 * u), moving = e < 1 && winOpen(id) >= 0 && LOOK !== 'lab';
+    if (moving) { const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2; c.save(); c.translate(cx, cy); c.scale(LOOK === 'exe' ? 1.18 - 0.18 * e : 1, LOOK === 'scope' ? 0.04 + 0.96 * e : 1.18 - 0.18 * e); c.translate(-cx, -cy); }
+    const cr = chrome(id, r, moving ? 6 : n, t, Sx, active);
+    if (cr) cardBody(id, r, cr, t, moving || n >= 6 ? 1 : n === 5 ? 0.66 : n === 4 ? 0.33 : 0, Sx);
+    if (moving) c.restore();
   }
   const resultAt = () => V('result.at', Math.max(0, (NB - (NB >= 8 ? 2 : 1)) * 4));
   // ---------------------------------------------------------------- overlays: end card, HUD, text cues, textures

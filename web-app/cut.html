@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>U2C Cut</title>
+<meta name="description" content="Drop a beat and footage, get videos cut on the beat. Templates, captions and a Premiere-style timeline.">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="src/cut/cut.css">
+
+<header class="appbar">
+  <a class="home" href="index.html" title="Back to U2C Studio">U2C <b>Cut</b></a>
+  <input id="title" aria-label="Sequence name" spellcheck="false">
+  <span class="status" id="status" role="status">Loading…</span>
+  <span class="spacer"></span>
+  <button class="btn" id="palBtn" title="Every command and property (Ctrl/Cmd+Shift+K or /)">Search</button>
+  <button class="btn" id="projBtn" title="Save, open, duplicate, project files (Ctrl/Cmd+S saves)">Projects</button>
+  <label class="btn" for="pick">Import</label><input type="file" id="pick" multiple hidden accept="video/*,image/*,audio/*,.mov,.mkv,.m4a,.wav,.mp3,.flac">
+  <button class="btn" id="undo" title="Undo (Ctrl/Cmd+Z)">Undo</button>
+  <button class="btn" id="redo" title="Redo (Shift+Ctrl/Cmd+Z)">Redo</button>
+  <button class="btn" id="newSeq" title="Start a new project (asks to save this one first)">New</button>
+  <a class="btn" id="studioBtn" href="index.html">Open in Studio</a><button class="btn primary" id="export">Export</button>
+</header>
+
+<main class="work" id="work">
+  <section class="panel" id="left" aria-label="Project">
+    <div class="tabs" data-group="left"><button data-tab="project" aria-selected="true">Project</button><button data-tab="templates" aria-selected="false">Templates</button></div>
+    <div class="pane" data-pane="project">
+      <div class="beatcard" id="beatcard"></div>
+      <div class="bin" id="bin"></div>
+    </div>
+    <div class="pane" data-pane="templates" hidden>
+      <div class="row"><button class="btn small" id="shuffle" title="Same template, different moments">Shuffle</button><button class="btn small" id="exportAll">Export several…</button></div>
+      <div class="tpls" id="tpls"></div>
+    </div>
+  </section>
+  <div class="split v" data-split="left"></div>
+
+  <section class="panel" id="monitor" aria-label="Program monitor">
+    <div class="tabs"><span class="ptitle">Program</span></div>
+    <div class="stage" id="stage"><div class="frame" id="frame"><canvas id="view" aria-label="Video preview. Drag footage or text to move it, scroll to zoom."></canvas><div class="safe" id="safe" hidden></div></div></div>
+    <div class="transport">
+      <span class="tc blue" id="tc">00:00:00</span>
+      <span class="spacer"></span>
+      <button class="ib" id="toStart" aria-label="Go to start" title="Go to start (Home)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v10"/><path d="M12.5 3.5 6 8l6.5 4.5z" fill="currentColor"/></svg></button>
+      <button class="ib" id="back" aria-label="One frame back" title="One frame back (←)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4 5 8l5.5 4z" fill="currentColor"/></svg></button>
+      <button class="ib play" id="play" aria-label="Play or pause" title="Play / pause (Space)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.2 12.8 8 5 12.8z" fill="currentColor"/></svg></button>
+      <button class="ib" id="fwd" aria-label="One frame forward" title="One frame forward (→)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4 11 8l-5.5 4z" fill="currentColor"/></svg></button>
+      <button class="ib" id="toEnd" aria-label="Go to end" title="Go to end (End)"><svg class="ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10"/><path d="M3.5 3.5 10 8l-6.5 4.5z" fill="currentColor"/></svg></button>
+      <span class="spacer"></span>
+      <button class="btn small" id="safeBtn" aria-pressed="false">Safe zones</button>
+      <span class="tc" id="dur">00:00:00</span>
+    </div>
+  </section>
+  <div class="split v" data-split="right"></div>
+
+  <section class="panel" id="right" aria-label="Properties">
+    <div class="tabs" data-group="right"><button data-tab="props" aria-selected="true">Properties</button><button data-tab="captions" aria-selected="false">Captions</button></div>
+    <div class="pane" data-pane="props" id="props"></div>
+    <div class="pane" data-pane="captions" id="captions" hidden></div>
+  </section>
+
+  <div class="split h" data-split="bottom"></div>
+  <section class="panel" id="timeline" aria-label="Timeline">
+    <div class="tl-head">
+      <span class="tc blue big" id="tlTc">00:00:00</span><span class="bars" id="tlBars">1.1</span>
+      <span class="tl-view" role="group" aria-label="Timeline view"><button class="btn small" id="clipsBtn" aria-pressed="true" title="Clips, titles and audio">Clips</button><button class="btn small" id="keysBtn" aria-pressed="false" title="Keyframes: animate any property">Keys</button></span>
+      <button class="btn small" id="snapBtn" aria-pressed="true" title="Snap (S)">Snap</button>
+      <select id="snapStep" aria-label="Snap step"><option value="4">Bar</option><option value="1" selected>Beat</option><option value="0.5">1/2 beat</option><option value="0.25">1/16</option></select>
+      <button class="btn small" id="splitBtn" title="Split at the playhead (Ctrl/Cmd+K)">Split</button>
+      <button class="btn small" id="delBtn" title="Delete (Del). Shift+Del closes the gap">Delete</button>
+      <span class="tl-marks"><button class="btn small" id="markPrev" title="Previous marker (Shift+[)" aria-label="Previous marker"><svg class="ic" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button><button class="btn small" id="markBtn" title="Add a marker at the playhead (M)">Marker</button><button class="btn small" id="markNext" title="Next marker (Shift+])" aria-label="Next marker"><svg class="ic" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button></span>
+      <span class="spacer"></span>
+      <label class="zoom">Zoom <input type="range" id="zoom" min="6" max="160" value="28"></label>
+      <button class="btn small" id="fitBtn" title="Fit (\)">Fit</button>
+      <button class="btn small" id="helpBtn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+    </div>
+    <div class="tl-main">
+      <div class="tools" role="toolbar" aria-label="Tools">
+        <button data-tool="v" aria-pressed="true" title="Selection (V)" aria-label="Selection"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 2v11l3-2.6 1.8 3.8 1.9-.9-1.8-3.7H13z" fill="currentColor"/></svg></button>
+        <button data-tool="c" aria-pressed="false" title="Razor (C)" aria-label="Razor"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><g transform="rotate(-45 8 8)"><path d="M1.5 4.500h13v2h-1.2v3h1.2v2h-13v-2h1.2v-3H1.5z"/><path d="M5 8h6"/></g></svg></button>
+        <button data-tool="y" aria-pressed="false" title="Slip: drag to change which part of the footage plays (Y)" aria-label="Slip"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 3v10M14 3v10M5 8h6M6.5 6 4.5 8l2 2M9.5 6l2 2-2 2"/></svg></button>
+        <button data-tool="h" aria-pressed="false" title="Hand (H)" aria-label="Hand"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 9V4.2a1 1 0 0 1 2 0V7.5 3.2a1 1 0 0 1 2 0v4.3-3.6a1 1 0 0 1 2 0V8 5.4a1 1 0 0 1 2 0V10c0 2.500-1.700 4.200-4.200 4.200S5.200 13 4 11L2.6 8.700a1 1 0 0 1 1.700-1z"/></svg></button>
+      </div>
+      <div class="tl-labels" id="tlLabels"></div>
+      <div class="tl-scroll" id="tlScroll"><div class="tl-inner" id="tlInner"><canvas class="ruler" id="ruler" height="34"></canvas><div id="lanes"></div><div class="playhead" id="playhead"></div></div></div>
+      <canvas class="meter" id="meter" width="28" height="200" aria-label="Audio level"></canvas>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg"></dialog>
+<div class="dropzone" id="dropzone" hidden><div><b>Drop to import</b><span>Footage and photos go to the project. A song becomes the beat.</span></div></div>
+<script type="module" src="src/cut/app.js"></script>

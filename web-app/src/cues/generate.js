@@ -24,6 +24,12 @@ export const PLAYER_PRESETS = ['default', 'hero', 'calm', 'tour', 'full'];
 export const PRE_S = 9.0;
 // v26: no playerIn fade any more: the paused player is in place on frame 0 (the thumbnail = the loop's last frame is a finished picture)
 export const INTRO_S = { press: 3.7, release: 5.9, pick: 6.3, land: 7.1, typeEnd: 7.9, select: 8.25 };
+// [beat, window, transition, move length in beats, ease]: the camera in bars 3-4 (a key LANDS on its beat)
+const OPENING = {
+  exe: [[12, 'session', 'cut'], [14, 'spectrum', 'cut'], [16, 'wide', 'cut']],
+  lab: [[12, 'elephant', 'push', 2, 'easeInOut'], [16, 'wide', 'push', 2, 'easeInOut']],
+  scope: [[10, 'chains', 'push', 0.5, 'expoOut'], [12, 'spectrum', 'push', 0.5, 'expoOut'], [14, 'stereo', 'push', 0.5, 'expoOut'], [16, 'wide', 'push', 1, 'expoOut']],
+};
 // v21 seeded randomness: mulberry32 on a string hash, so every beat gets its own (repeatable) variation; meta.seed overrides
 const hashStr = (str) => { let h = 2166136261; for (const ch of String(str)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const rng = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -77,8 +83,14 @@ export function generateSheet({ bars = 16, labels = [], look = 'exe', stage = 'n
       }   // v25: the hero visit before the end = the CLOSE PROJECT? dialog, then the infinite zoom into the hero cover that becomes frame 0 (film.js outroZoom)
   } else if (preset === 'default') {
     const rot = FOCUS_PLAN[look].map(([, id, n]) => [id, n]), used = [];
-    let i = 0;
-    for (let bar = 3; bar < NB; bar += 4) {
+    let i = 0, first = 3;
+    // bars 3-4, right after the opening, move the way the look does: exe hard cuts on the beat, lab slow pushes that land on the bar line,
+    // scope quick lateral pans that land on the beat
+    if (NB >= 8 && OPENING[look]) {
+      for (const [beat, id, transition, dur, ease] of OPENING[look]) if (id === 'wide' || ids.includes(id)) cam.push(key(beat, id, { transition, ...(transition === 'push' ? { dur, ease } : {}), ...(transition === 'cut' ? { ease: 'step' } : {}) }));
+      first = 5;
+    }
+    for (let bar = first; bar < NB; bar += 4) {
       // a section change within a bar of the push picks the window for that section; otherwise the look's v8 rotation
       let [id, n] = rot[i % rot.length]; i++;
       const chg = [bar - 1, bar, bar + 1].find((k) => k > 0 && k < NB && lab(k) !== lab(k - 1)), sec = chg != null ? lab(chg) : null;
@@ -152,7 +164,9 @@ export function generateSheet({ bars = 16, labels = [], look = 'exe', stage = 'n
     sheet.tracks.push(track('intro.enter', 'number', 'stage', [key(F0, 1, { ease: 'step' })]));   // v22: the sphere needs no fan-out
     sheet.tracks.push(track('intro.select', 'enum', 'stage', [key(sb(M.select), true, { ease: 'step' })]));
     sheet.tracks.push(track('intro.push', 'number', 'stage', [key(0, 0, { ease: 'step' }), key(1, 1, { ease: 'step' })]));
-  } else if (NB >= 8) {
+  } else if (NB >= 8 || (NB >= 4 && OPENING[look])) {
+    // each studio look has its own opening (v8/openings.js); 'flow' brings back the shared cover-flow below, whose keys stay in the sheet
+    if (OPENING[look]) { sheet.base['intro.style'] = look; sheet.base['intro.open'] = 0; }
     // v17.1: the cover-flow OPENS on the beat's cover (cover 0, so frame 0 = the loop's last frame), browses to the other covers and comes back:
     // 0 -> 1 -> 2 -> 1 -> 0, one eased snap per beat, landing on beats 3, 4, 5, 6; the push still ends on cover 0 (the match cut)
     const IL = 2, land = IL * 4 - 2, SEQ = [0, 1, 2, 1, 0], idx = [key(0, SEQ[0], { ease: 'step' })];

@@ -152,14 +152,47 @@ export function attackPhase(mono, sr, env, fr, bpm) {
   for (const win of [.03, .02]) { const offs = []; for (let g = ph0; g < len / sr - .05; g += p) { const a = attack(g, win); if (a != null) offs.push(a - g); } if (offs.length >= 8) ph0 += med(offs); }
   return ((ph0 % p) + p) % p;
 }
-/** Which beat (0..3) after the first beat is the downbeat: sections start on the "1" with big beat-to-beat energy
- *  changes (drops count fully, rises half), and the first sounding beat earns a bonus (v8 tools/beatgrid.py). */
+/** Kick and snare evidence on each beat: kick = low-band onset on the beat, snare = the rise of the 0.9-4 kHz power
+ *  (above the hats' range and the bass). Averaged per beat class (beat index mod 4) over the sounding beats. */
+function drumClasses(a, b0, spb, E) {
+  const fr = a.fps, n = a.frames, P = a.specP, lo = Math.round(NS * Math.log(900 / 30) / Math.log(14000 / 30)), hi = Math.round(NS * Math.log(4000 / 30) / Math.log(14000 / 30));
+  const mid = new Float64Array(n); if (P) for (let i = 0; i < n; i++) { let s = 0; for (let k = lo; k < hi; k++) s += Math.pow(10, P[i * NS + k] / 10); mid[i] = s; }
+  const K = [0, 0, 0, 0], S = [0, 0, 0, 0], N = [0, 0, 0, 0];
+  for (let i = 0; i < E.length; i++) {
+    if (E[i] <= -50) continue;
+    const f = Math.round((b0 + i * spb) * fr - 2); // frame i is centred about two hops after its start
+    let k = 0; for (let j = Math.max(0, f - 2); j <= Math.min(n - 1, f + 4); j++) k = Math.max(k, a.kickEnv[j]);
+    let post = 0, pre = 0, c = 0; for (let j = Math.max(0, f - 1); j <= Math.min(n - 1, f + 4); j++) post = Math.max(post, mid[j]);
+    for (let j = Math.max(0, f - 7); j < f - 2 && j < n; j++) { pre += mid[j]; c++; }
+    const m = i % 4; K[m] += k; S[m] += Math.sqrt(Math.max(0, post - (c ? pre / c : 0))); N[m]++;
+  }
+  for (let m = 0; m < 4; m++) { K[m] /= N[m] || 1; S[m] /= N[m] || 1; }
+  return { K, S };
+}
+/** Which beat (0..3) after the first beat is the downbeat. Three kinds of evidence:
+ *  snare position (half-time trap: on beat 3; boom bap: on 2 and 4), kick on beat 1, and where the arrangement changes
+ *  (bar lines carry the big energy jumps; drops count fully, rises half; the first loud beat after a quiet stretch, i.e.
+ *  a drop or the start of the music, lands on the 1). */
 export function downbeatOffset(a, b0, spb) {
   const fr = a.fps, n = a.frames, E = [];
-  for (let t = b0; t + spb <= a.duration; t += spb) { const i0 = Math.max(0, Math.floor(t * fr)), i1 = Math.min(n, Math.floor((t + spb) * fr)); let s = 0; for (let i = i0; i < i1; i++) s += a.rmsRaw[i] * a.rmsRaw[i]; E.push(10 * Math.log10(s / Math.max(1, i1 - i0) + 1e-12)); }
+  for (let i = 0; ; i++) { const t = b0 + i * spb; if (t + spb > a.duration) break; const i0 = Math.max(0, Math.floor(t * fr)), i1 = Math.min(n, Math.floor((t + spb) * fr)); let s = 0; for (let j = i0; j < i1; j++) s += a.rmsRaw[j] * a.rmsRaw[j]; E.push(10 * Math.log10(s / Math.max(1, i1 - i0) + 1e-12)); }
   if (E.length < 8) return 0;
-  const dE = E.slice(1).map((v, i) => v - E[i]), sorted = dE.map(Math.abs).sort((x, y) => x - y), thr = sorted[Math.floor(sorted.length * .95)] || 0, first = Math.max(0, E.findIndex(v => v > -50));
-  let best = 0, bs = -1; for (let off = 0; off < 4; off++) { let sc = 0; dE.forEach((d, i) => { if (Math.abs(d) >= thr && (i + 1) % 4 === off) sc += Math.abs(d) * (d < 0 ? 1 : .5); }); if (first % 4 === off) sc += 10; if (sc > bs) { bs = sc; best = off; } }
+  const dE = E.slice(1).map((v, i) => v - E[i]), sorted = dE.map(Math.abs).sort((x, y) => x - y), thr = Math.max(3, sorted[Math.floor(sorted.length * .95)] || 0);
+  const change = [0, 0, 0, 0];
+  dE.forEach((d, i) => { if (Math.abs(d) >= thr) change[(i + 1) % 4] += Math.min(20, Math.abs(d)) * (d < 0 ? 1 : .5); });
+  // the first loud beat after at least a bar that was much quieter (or silent)
+  const loud = [...E].sort((x, y) => x - y)[Math.floor(E.length * .9)];
+  for (let i = 0; i < E.length; i++) { if (E[i] < loud - 6) continue; let q = 0; for (let j = Math.max(0, i - 4); j < i; j++) if (E[j] < loud - 9) q++; if (i === 0 || q === Math.min(4, i)) change[i % 4] += 10; }
+  const first = Math.max(0, E.findIndex((v) => v > -50)); change[first % 4] += 10;
+  const total = change[0] + change[1] + change[2] + change[3] || 1;
+  const { K, S } = drumClasses(a, b0, spb, E), kMax = Math.max(.15, ...K), sMax = Math.max(1e-9, ...S);
+  let best = 0, bs = -1e9;
+  for (let off = 0; off < 4; off++) {
+    const k = (p) => K[(off + p) % 4] / kMax, s = (p) => S[(off + p) % 4] / sMax;
+    const backbeat = (s(1) + s(3)) / 2 - (s(0) + s(2)) / 2, halftime = s(2) - Math.max(s(0), s(1), s(3));
+    const score = 2 * Math.max(backbeat, halftime) + 1.2 * (k(0) - (k(1) + k(2) + k(3)) / 3) + 1.5 * change[off] / total;
+    if (score > bs) { bs = score; best = off; }
+  }
   return best;
 }
 export function detectBpm(env, fr) {
@@ -181,7 +214,10 @@ export function makeGrid(a, bpm, t0) {
     // the sample-accurate phase from the analysis when this is the analysed tempo
     let b0 = a.beatPhase != null && Math.abs(bpm - a.bpmDetected) < .005 ? a.beatPhase : bp / fr;
     b0 = ((b0 % spb) + spb) % spb;
+    if (spb - b0 < .03) b0 -= spb; // a beat a few ms before the file start is the file start
     t0 = b0 + downbeatOffset(a, b0, spb) * spb;
+    t0 = ((t0 % bar) + bar) % bar;
+    if (bar - t0 < .03 || t0 < .002) t0 = 0;
   }
   t0 = ((t0 % bar) + bar) % bar;
   const nBars = Math.max(1, Math.floor((a.duration - t0) / bar + 1e-6));

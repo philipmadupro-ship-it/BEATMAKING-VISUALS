@@ -11,30 +11,21 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Caveat:wght@700&family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500;700;800&display=swap">
 <link rel="stylesheet" href="assets/fonts/fonts.css">
 <style>
-/* Tokens. Tactical-telemetry studio chrome, dark first; --accent follows the stage (NIGREDO white, ALBEDO iron oxide,
-   CITRINITAS ochre, RUBEDO violet). Sharp corners everywhere (one radius: 2px). */
+/* Tokens: the U2C Beatstore's look (near-black surfaces, white at alpha, 8 / 12 / 20 px radii, one solid white action).
+   Dark is the default whatever the OS says; data-theme="light" on <html> still gives the light chrome. */
 :root{
   --st-acc:#f2f2f2; --st-acc-light:#161616;
-  --bg:#0c0c0c; --bg-2:#111111; --panel:#141414; --stage:#060606;
-  --fg:#ececec; --muted:#9a9a9a; --faint:#8a8a8a;
-  --line:rgba(236,236,236,.08); --line-2:rgba(236,236,236,.17); --lane:rgba(255,255,255,.022);
-  --accent:var(--st-acc); --on-accent:#0c0c0c; --tint:rgba(236,236,236,.07); --danger:#ff6b5a;
-  --sans:"Instrument Sans","Space Grotesk",ui-sans-serif,system-ui,sans-serif;
-  --ui:"Barlow Condensed","Instrument Sans",ui-sans-serif,system-ui,sans-serif;   /* v26 utility type (brand: condensed grotesque, caps, tracked) */
-  --display:"Akira Expanded","Unbounded","Instrument Sans",ui-sans-serif,system-ui,sans-serif;
-  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-  --glass:rgba(20,20,20,.72); --hi:rgba(255,255,255,.06);
-  --radius:2px; --ease:cubic-bezier(.2,.7,.2,1);
+  --bg:#090907; --bg-2:#0d0d0a; --panel:#0d0d0a; --stage:#060605;
+  --fg:rgba(255,255,255,.84); --muted:rgba(255,255,255,.60); --faint:rgba(255,255,255,.46);
+  --line:rgba(255,255,255,.10); --line-2:rgba(255,255,255,.16); --lane:rgba(255,255,255,.022);
+  --accent:#ffffff; --on-accent:#090907; --tint:rgba(255,255,255,.10); --danger:#ff8b73;
+  --sans:"Synkopy","Space Grotesk",ui-sans-serif,system-ui,sans-serif;
+  --ui:"Panchang","Barlow Condensed","Instrument Sans",ui-sans-serif,sans-serif;
+  --display:"Akira Expanded","Unbounded",ui-sans-serif,system-ui,sans-serif;
+  --mono:"Panchang","JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --glass:rgba(13,13,10,.82); --hi:rgba(255,255,255,.06);
+  --radius:8px; --ease:cubic-bezier(.2,.7,.2,1);
   color-scheme:dark;
-}
-@media (prefers-color-scheme: light){
-  :root:not([data-theme="dark"]){
-    --bg:#ecebe7; --bg-2:#f3f2ef; --panel:#f7f6f3; --stage:#121212;
-    --fg:#141414; --muted:#545454; --faint:#5e5e5e;
-    --line:rgba(20,20,20,.10); --line-2:rgba(20,20,20,.22); --lane:rgba(0,0,0,.025);
-    --accent:var(--st-acc-light); --on-accent:#f7f6f3; --tint:rgba(20,20,20,.06); --danger:#b3261e;
-    color-scheme:light;
-  }
 }
 :root[data-theme="light"]{
   --bg:#ecebe7; --bg-2:#f3f2ef; --panel:#f7f6f3; --stage:#121212;
@@ -51,6 +42,7 @@ body{background:var(--bg);color:var(--fg)}
   <div class="brand"><i class="mark" aria-hidden="true"></i><b>U2C</b><span>/ studio</span></div>
   <div class="proj"><input id="projTitle" aria-label="Beat title" value="Night Shift"><span class="saved" id="savedTxt">saved locally</span></div>
   <div class="seg ws" id="wsSeg" role="group" aria-label="Workspace"></div>
+  <a class="btn small" id="cutBtn" href="cut.html" title="Drop footage and cut it on the beat">Cut</a>
   <button class="btn small" id="projBtn" aria-haspopup="dialog" title="Projects (Shift+Cmd/Ctrl+S)">Projects</button>
   <button class="btn small kbtn" id="palBtn" aria-haspopup="dialog" aria-label="Command palette" title="Command palette (Cmd/Ctrl+K)"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2L13 13"/></svg><kbd id="palKbd">Ctrl K</kbd></button>
   <button class="ib sm" id="keysBtn" aria-haspopup="dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>

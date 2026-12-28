@@ -1,5 +1,6 @@
 // U2C Studio bootstrap: libraries + assets, the project store, the cue sheet store, the clip manager (per-section clip
 // data + v8 films), the one renderFrame, and the UI modules. window.u2c is the handle for tests and the console.
+import { give, takeHandoff } from './cut/handoff.js';
 import { store } from './state.js';
 import { installHostApi } from './host.js';
 import { loadLibs } from './lib/cdn.js';
@@ -38,7 +39,7 @@ import { createAddLayer, createWorkspaces, createCoverPresets } from './ui/addla
 import { createReview } from './ui/review.js';
 import { createExporter } from './ui/exporter.js';
 import { slug } from './util/draw.js';
-import { parseSheet } from './cues/schema.js';
+import { parseSheet, serializeSheet } from './cues/schema.js';
 import { createToast } from './util/toast.js';
 import { createWorkspace } from './ui/workspace.js';
 import { createMonitor } from './ui/monitor.js';
@@ -68,6 +69,7 @@ function hook(track, sec) {
 }
 
 async function boot() {
+  if (window.parent !== window) document.getElementById('cutBtn')?.remove();   // framed add-on builds do not ship cut.html yet
   status('Loading libraries…');
   const [libs, assets] = await Promise.all([loadLibs(), loadAssets('assets/')]);
   await Promise.race([loadFonts(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
@@ -147,6 +149,25 @@ async function boot() {
     const step = () => { if (i >= ts.length || store.session.exporting) return; const ct = clock.time(); if (ct !== lastClock) { lastClock = ct; lastInput = performance.now(); } if (performance.now() - lastInput < 1500 || clock.playing) { setTimeout(() => idle(step), 600); return; } try { app.renderFrame(ts[i++], s, p, tr, { entry: e, preroll: PRE_S, fps: 30, info: {} }); } catch (_) {} idle(step); };
     idle(step); }
   A.syncCues = syncCues;
+  // ---- the round trip with U2C Cut (cut/handoff.js): beat, grid, section, look, cue sheet, covers
+  async function openFromCut(h) {
+    if (h.audio) { if (!(await loadFile(new File([h.audio.blob], h.audio.name, { type: h.audio.blob.type })))) await loadDemo(); } else await loadDemo();
+    await app.media.ready;
+    store.set({ project: { title: h.title, producer: h.producer, key: h.key, look: h.look, stage: h.stage, aspect: h.aspect, export: { ...store.project.export, preroll: h.preroll } } });
+    const tr = store.session.track; if (tr && (Math.abs(tr.bpm - h.bpm) > 1e-3 || Math.abs(tr.t0 - h.t0) > 1e-4)) A.regrid(h.bpm, h.t0);
+    for (const c of h.covers) await app.media.setCover(c.slot, c.blob, c.name);
+    A.setClip(h.inT, h.outT); A.adoptSheet(h.sheet, 'from U2C Cut'); A.openStudio(h.look, h.aspect);
+    app.toast('Opened from U2C Cut');
+  }
+  async function toCut() {
+    const p = store.project, tr = store.session.track, file = store.session.file, e = app.clip.current(); if (!tr) return;
+    await give('studio', {
+      audio: file || null, title: p.title, key: p.key || tr.key, producer: cues.sheet.tags.producer || p.producer, look: p.look, stage: p.stage, aspect: p.aspect,
+      preroll: p.export.preroll !== false && p.look === 'player', preset: cues.sheet.meta.preset || 'default', seed: cues.sheet.meta.seed, bpm: tr.bpm, t0: tr.t0,
+      inT: p.inT, outT: p.outT, labels: e && e.ready ? e.labels : [], sheet: serializeSheet(cues.sheet), covers: await app.media.blobs(),
+    });
+    location.href = 'cut.html?from=studio';
+  }
   A.setBpm = (bpm) => { if (store.session.track && bpm >= 40 && bpm <= 250) A.regrid(bpm); };
   A.regrid = (bpm, t0) => { const tr = regrid(store.session.track, bpm, t0); store.set({ session: { track: tr } }); app.clip.clear();
     if (!userClip) A.applyHook(store.project.clipLen || 30); else afterClip(); app.panels.sync(); if (!$('#studio').hidden) app.timeline.build(tr); app.grid.setTrack(tr); };
@@ -199,7 +220,9 @@ async function boot() {
   cues.subscribe((why) => { app.studio.markDirty(); if (why === 'saved') $('#savedTxt').textContent = 'saved locally ' + new Date().toTimeString().slice(0, 5); });
   app.panels.sync(); accent();
   document.documentElement.dataset.ready = '1';
-  await loadDemo();
+  const from = await takeHandoff('cut');
+  if (from) await openFromCut(from); else await loadDemo();
+  $('#cutBtn')?.addEventListener('click', (e) => { e.preventDefault(); toCut().catch((err) => { console.warn(err); status('Could not hand over to U2C Cut: ' + err.message); }); });
   document.documentElement.dataset.track = '1';
   app.PRESETS = PRESETS;
   installHostApi(app);   // after the demo has loaded: a host's own beat must not be replaced by it (host.js, HOST-API.md)
