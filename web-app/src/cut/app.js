@@ -142,7 +142,7 @@ app.templated = (id, p = S.p, seed = p.seed) => {
   const total = M.totalBeats(q), own = p.texts.filter((t) => t.own && t.at < total - 1e-6).map((t) => ({ ...t, len: Math.min(t.len, total - t.at) }));
   const cs = { ...p.capStyle, preset: 'highlight', y: 0.68, size: 64, words: 4, ...(out.capStyle || {}), on: p.capStyle.on, upper: p.capStyle.upper, offset: p.capStyle.offset };
   if (p.capStyle.userAccent) cs.accent = p.capStyle.accent; else cs.accent = out.capStyle?.accent;
-  return { ...q, template: id, seed, clips: out.clips, texts: [...words(out.texts, p.copy), ...own], capStyle: cs, look: tpl.look || null };
+  return { ...q, template: id, seed, peek: out.peek || null, clips: out.clips, texts: [...words(out.texts, p.copy), ...own], capStyle: cs, look: tpl.look || null };
 };
 app.applyTemplate = (id, seed = S.p.seed) => {
   if (!S.track) return;
@@ -269,7 +269,7 @@ async function footageAudio(m) {
 }
 app.footageAudio = footageAudio;
 let mixKey = '', mix = null, mixing = null, beatRev = 0, vocalRev = 0;
-const audioKey = () => S.track && JSON.stringify([beatRev, vocalRev, S.p.startBar, S.p.bars, S.track.bpm, S.track.t0, S.vocal?.offset, S.vocal?.volume, S.p.mute, S.p.clips.filter((c) => c.volume > 0).map((c) => [c.src, c.at, c.len, c.in, c.volume, c.speed])]);
+const audioKey = () => S.track && JSON.stringify([beatRev, vocalRev, S.p.startBar, S.p.bars, S.p.peek, S.track.bpm, S.track.t0, S.vocal?.offset, S.vocal?.volume, S.p.mute, S.p.clips.filter((c) => c.volume > 0).map((c) => [c.src, c.at, c.len, c.in, c.volume, c.speed])]);
 async function buildMix(lead = 0) {
   const sr = 48000, dur = app.dur() + lead, start = app.startSec() - lead, mute = S.p.mute || {}, oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
   const play = (buffer, when, offset, length, volume = 1, rate = 1, loop = false) => {
@@ -278,7 +278,15 @@ async function buildMix(lead = 0) {
     if (loop) { n.loop = true; n.loopEnd = buffer.duration; n.start(when, offset % buffer.duration); n.stop(Math.min(dur, when + length / rate)); } // the picture loops too
     else n.start(when, Math.max(0, offset), length);
   };
-  if (!mute.beat) play(S.buffer, 0, start, dur);
+  if (!mute.beat) {
+    // p.peek: those first beats play the audio from beat p.peek.at (the drop) instead of their own
+    const pk = S.p.peek, a = pk ? lead : 0, b = pk ? lead + pk.len * spb() : 0;
+    if (pk) {
+      if (a > 0) play(S.buffer, 0, start, a);
+      play(S.buffer, a, app.startSec() + pk.at * spb(), b - a);
+      play(S.buffer, b, start + b, dur - b);
+    } else play(S.buffer, 0, start, dur);
+  }
   if (S.vocal && !mute.vocal) { const from = start - S.vocal.offset; play(S.vocal.buffer, Math.max(0, -from), Math.max(0, from), dur, S.vocal.volume); }
   if (!mute.footage) for (const c of S.p.clips) {
     const m = c.volume > 0 && app.mediaById(c.src); if (!m || m.kind !== 'video') continue;

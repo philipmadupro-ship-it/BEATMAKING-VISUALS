@@ -33,6 +33,20 @@ comments, and keep what works.
 The existing templates (cookup, dropswitch, splitcam, typebeat, photodump, fourup, lyrics, four U2C looks)
 are unchanged.
 
+## Added 2026-12-28: open on the result, and the new year
+
+| Template (`id`) | Hook | Payoff | Evidence |
+|---|---|---|---|
+| Drop First (`dropfirst`) | The drop plays first, sound and picture | "back in 3 bars" count, then the drop again | [BeatVids](https://www.beatvids.com/blog/how-to-go-viral-on-tiktok-as-a-music-producer) and [Feedtracks](https://feedtracks.com/blog/tiktok-for-beatmakers-how-to-go-viral-and-sell-more-beats): open on sound and show the result early. Vendor advice, no data |
+| 2026 Wrapped (`wrapped`) | "my 2026 in beats" | "2027 loading", then "which one is yours?" | [Virlo trends](https://virlo.ai/trends), read 2026-12-28: travel "Wrapped" recaps rising. Not music-specific |
+| 2027 Wish (`wish`) | "what's your wish for 2027?" | Three answers, then "comment yours" | Virlo trends: the 2027 wish sound and text edit, 213 creators in 7 days. Not music-specific |
+
+The last two go stale in mid January. Every line is editable; the labels and answers are placeholders, so make them true
+before posting.
+
+Drop First is the one template that moves audio: `peek` in the project plays the drop's first bar under beats 0-4
+(`app.js` buildMix). The timeline's waveform still shows the original order.
+
 ## Shared rules in all six
 
 - Every clip and title is placed in beats. Cuts are hard. Dimmed halves are a held state, not a fade.

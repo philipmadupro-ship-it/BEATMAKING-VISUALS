@@ -168,9 +168,9 @@ export function drawTitle(g, W, H, t, b) {
   if (x < 0) return null;
   if (!t.anim && !t.pulse) return drawText(g, W, H, str);
   const box = drawText(g, W, H, str, null, -1, { dry: true }), [bx, by, bw, bh] = box, cx = bx + bw / 2, cy = by + bh / 2;
-  const room = Math.max(1, Math.min(1.45, 1 + 2 * Math.min(bx - W * 0.01, W * 0.99 - bx - bw) / Math.max(1, bw)));   // never slams off the frame
+  const room = Math.max(1, Math.min(1.45, 1 + 2 * Math.min(bx - W * 0.06, W * 0.94 - bx - bw) / Math.max(1, bw)));   // never slams off the frame
   let k = 1, wordScale = null;
-  if (t.anim === 'slam') k = 1 + (room - 1) * (1 - out(x / 0.5));
+  if (t.anim === 'slam' && (t.at > 0 || t.delay)) k = 1 + (room - 1) * (1 - out(x / 0.5));
   else if (t.anim === 'tick') k = 1 + (Math.min(room, 1.3) - 1) * (1 - out((x % (t.step || 1)) / 0.35));
   else if (t.anim === 'words') { const step = t.step || 0.25; wordScale = (i) => { const y = x - i * step; return y < 0 ? 0 : 1 + 0.12 * (1 - out(y / 0.3)); }; }
   if (t.pulse && !t.ref && x >= 4) k *= 1 + (Math.min(room, 1.07) - 1) * (1 - out((b % 4) / 0.5));

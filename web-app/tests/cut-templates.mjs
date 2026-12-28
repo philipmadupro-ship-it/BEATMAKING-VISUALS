@@ -47,7 +47,7 @@ function check(tpl, ctx, label) {
 }
 
 const NEW = ['flip', 'guess', 'versus', 'stems', 'rate', 'bars16'];
-for (const id of ['cookup', 'dropswitch', 'splitcam', 'typebeat', 'photodump', 'fourup', 'lyrics', 'look-player', 'look-exe', 'look-lab', 'look-scope', ...NEW]) assert.ok(TEMPLATES.some((t) => t.id === id), `missing template ${id}`);
+for (const id of ['cookup', 'dropswitch', 'splitcam', 'typebeat', 'photodump', 'fourup', 'lyrics', 'look-player', 'look-exe', 'look-lab', 'look-scope', 'dropfirst', 'wrapped', 'wish', ...NEW]) assert.ok(TEMPLATES.some((t) => t.id === id), `missing template ${id}`);
 
 for (const tpl of TEMPLATES) for (const [n, sources] of Object.entries(SETS)) for (const bars of [2, 4, 8, 16, 32]) {
   const total = bars * 4, drops = [...new Set([0, 4, 8, total / 2, total - 4])].filter((d) => d >= 0 && d < total);
@@ -61,7 +61,7 @@ for (const tpl of TEMPLATES) for (const [n, sources] of Object.entries(SETS)) fo
   }
 }
 for (const tpl of TEMPLATES.filter((t) => t.look)) for (const bars of [2, 8]) check(tpl, { total: bars * 4, drop: 4, spb: 0.4, bpm: 150, key: 'F min', title: 'x', sources: [] }, `${tpl.id} with no footage`);
-for (const t of TEMPLATES) assert.equal(t.lead, ['flip', 'guess', 'versus', 'stems', 'fourup'].includes(t.id) ? 4 : t.id === 'rate' ? 2 : 1, `${t.id}: lead ${t.lead}`);
+for (const t of TEMPLATES) assert.equal(t.lead, ['flip', 'guess', 'versus', 'stems', 'fourup', 'dropfirst', 'wrapped'].includes(t.id) ? 4 : ['rate', 'wish'].includes(t.id) ? 2 : 1, `${t.id}: lead ${t.lead}`);
 
 // the default section starts `lead` bars before the drop
 const labels = ['intro', 'intro', 'drop', 'drop', 'break', 'drop'];

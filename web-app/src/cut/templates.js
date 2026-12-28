@@ -35,7 +35,7 @@ function cuts(ctx, list, step, extra = () => ({})) {
   }).filter(Boolean);
 }
 /** What the Text panel calls each role. */
-export const ROLE_NAMES = { hook: 'Hook', name: 'Track name', sub: 'Supporting line', flip: 'Drop title', answer: 'Reveal line', all: 'Full-beat line',
+export const ROLE_NAMES = { hook: 'Hook', name: 'Track name', sub: 'Supporting line', flip: 'Drop title', wait: 'Build line', answer: 'Reveal line', all: 'Full-beat line',
   labelA: 'Label A', labelB: 'Label B', layer: 'Layer', reveal: 'Countdown', count: 'Count-in', barcount: 'Bar counter', chip: 'BPM and key', cta: 'Call to action' };
 /** With photos in the project every file is shared between the two halves; with video only, one file each. */
 function halves(c) {
@@ -120,6 +120,46 @@ const FORMATS = [
       const after = move(cuts(c, [d, c.total], () => 2, () => ({ punch: true })), (q, i) => ({ in: i ? SIDES[i % 2] : 'settle' }));
       const layers = ['+ melody', '+ drums', '+ 808', '+ the sauce'].map((name, i) => text(i * per, d - i * per, name, { ...editorial, role: 'layer', y: 0.2 + i * 0.065, size: 64, anim: i ? 'wipe' : 'slam' }));
       return loop(c, [...up, ...after], [...layers, bar(0, d), text(d, c.total - d, 'all of it', { role: 'all', style: 'outline', y: 0.22, size: 110, anim: 'slam', pulse: true })]);
+    } },
+  // ---- researched 2026-12-28 (docs-cut-templates.md): open on the result, and the two new-year formats
+  // `peek` moves the drop's own audio under the first bar (app.js buildMix), so picture and sound open on the drop
+  { id: 'dropfirst', lead: 4, name: 'Drop First', blurb: 'The drop plays first, sound and picture, then the build counts you back to it.',
+    build(c) {
+      const d = payoff(c), peek = Math.min(4, d / 2);
+      const after = cuts(c, [d, c.total], (b) => (b >= c.total - 4 ? 1 : 2), () => ({ punch: true }));
+      const teaser = pieces(0, peek, () => 1).map(([at, len], i) => ({ ...after[i % after.length], id: uid(), at, len, punch: i > 0 }));   // frame 0 sits still so the loop closes on it
+      const build = into(move(cuts(c, [peek, d], (b) => (b >= d - 4 ? 1 : 2)), { in: 'settle', ride: 0.08 }), d);
+      return { ...loop(c, [...teaser, ...build, ...move(after, (q, i) => ({ in: i ? SIDES[i % 2] : 'settle', d: Math.min(0.5, q.len / 2) }))], [
+        text(0, peek, 'this part.', { role: 'hook', style: 'outline', y: 0.24, size: 96, anim: 'slam' }),
+        text(peek, d - peek, 'back in {left}', { role: 'wait', style: 'box', y: 0.2, size: 96, anim: 'tick', step: 4 }), bar(peek, d - peek),
+        text(d, c.total - d, c.title, { role: 'name', style: 'outline', y: 0.22, size: 96, anim: 'slam', pulse: true }),
+        text(d, c.total - d, chip(c), { ...native, role: 'chip', y: 0.73, size: 62, anim: 'wipe', delay: 0.5 })]), peek: { at: d, len: peek } };
+    } },
+  { id: 'wrapped', lead: 4, name: '2026 Wrapped', blurb: 'Your year in beats: clips in order through the build, 2027 on the drop. Post around New Year.',
+    build(c) {
+      const d = payoff(c), per = Math.max(1, Math.floor(d / 3)), ends = [0, per, per * 2, d];
+      const before = [4, 2, 1].flatMap((step, i) => cuts(c, [ends[i], ends[i + 1]], () => step));
+      const after = cuts(c, [d, c.total], (b) => (b >= c.total - 4 ? 1 : 2), () => ({ punch: true }));
+      const ask = d + Math.min(8, Math.floor((c.total - d) / 2));
+      return loop(c, [...into(move(before, (q, i) => ({ in: i ? SIDES[i % 4] : null, d: Math.min(0.4, q.len / 2) })), d), ...move(after, (q) => ({ in: 'settle', d: Math.min(0.5, q.len / 2) }))], [
+        text(0, d, 'my 2026 in beats', { ...editorial, role: 'hook', y: 0.22, size: 100, anim: 'slam' }),
+        ...['the first ones', 'the grind', 'the good ones'].map((name, i) => text(ends[i], ends[i + 1] - ends[i], name, { role: 'layer', style: 'box', y: 0.66, size: 110, anim: 'wipe' })),
+        bar(0, d), text(d, ask - d, '2027 loading', { role: 'answer', style: 'outline', y: 0.22, size: 110, anim: 'slam', pulse: true }),
+        text(ask, c.total - ask, 'which one is yours?', { role: 'cta', style: 'outline', y: 0.22, size: 96, anim: 'slam', pulse: true }),
+        text(d, c.total - d, c.title, { role: 'name', style: 'outline', y: 0.73, size: 84, anim: 'rise', delay: 0.25 })]);
+    } },
+  { id: 'wish', lead: 2, name: '2027 Wish', blurb: 'The new-year question pushing in on one shot, three answers after the drop, then ask for theirs.',
+    build(c) {
+      const d = payoff(c), first = c.pick(d * c.spb);
+      // one shot, punched in closer every two beats
+      const held = first ? into(pieces(0, d, () => 2).map(([at, len], i) => make({ at, len, ...later(c, first, at, len), scale: 1 + 0.14 * (i % 4), move: { ride: 0.05 } })), d) : [];
+      const after = cuts(c, [d, c.total], (b) => (b >= c.total - 4 ? 1 : 2), () => ({ punch: true }));
+      const per = Math.max(1, Math.floor((c.total - d) / 3)), ends = [d, d + per, d + per * 2, c.total];
+      const ask = Math.max(ends[2], c.total - 8);
+      return loop(c, [...held, ...move(after, (q, i) => ({ in: i ? SIDES[i % 2] : 'settle', d: Math.min(0.5, q.len / 2) }))], [
+        text(0, d, "what's your wish for 2027?", { role: 'hook', y: 0.255, size: 100, anim: 'slam' }),
+        ...['one placement', 'one artist who gets it', 'you on this beat'].map((words, i) => text(ends[i], ends[i + 1] - ends[i], words, { role: 'answer', style: 'box', y: 0.22, size: 96, anim: 'slam', pulse: true })),
+        text(ask, c.total - ask, 'comment yours', { role: 'cta', style: 'pill', y: 0.7, size: 80, anim: 'rise' })]);
     } },
   // `look` makes this one work with no footage: the U2C scope look stands in.
   { id: 'rate', lead: 2, name: 'Rate the Drop', look: 'scope', blurb: 'A filling bar and a 4-3-2-1 count into the drop, then asks for a score. No footage needed.',
